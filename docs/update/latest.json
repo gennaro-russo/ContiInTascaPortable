@@ -1,8 +1,8 @@
 {
-  "versione": "1.0.0",
-  "build": 1,
-  "note": "Prima versione.",
-  "url": "https://raw.githubusercontent.com/gennaro-russo/ContiInTascaPortable/main/docs/update/ContiInTascaPortable-1.0.0.apk",
-  "sha256": "021a695137172f514dcbb9dcd91a69ff79b253b94dcbf32d383a4c49f3ed5bcb",
-  "dimensione": 41473336
+  "versione": "1.0.1",
+  "build": 2,
+  "note": "Legge il nuovo Excel di ING (movements_….xlsx), senza duplicare i movimenti già importati. Parole chiave proposte più precise.",
+  "url": "https://raw.githubusercontent.com/gennaro-russo/ContiInTascaPortable/main/docs/update/ContiInTascaPortable-1.0.1.apk",
+  "sha256": "aa3bb6ccd7c6f513eea7bcd2035f0b3c73202387dd48b64d935371eb164e5693",
+  "dimensione": 41146691
 }

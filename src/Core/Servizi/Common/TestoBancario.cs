@@ -46,6 +46,27 @@ public static class TestoBancario
         t.Length >= 3 && !Stopword.Contains(t) && !_rxPan.IsMatch(t)
         && (ammettiCifre ? !t.All(char.IsDigit) : !t.Any(char.IsDigit));
 
+    // Parole che compaiono in negozi diversi: come regola prenderebbero spese che non c'entrano.
+    private static readonly HashSet<string> Generiche = new(StringComparer.OrdinalIgnoreCase)
+        { "ROMA","MILANO","NAPOLI","TORINO","FIRENZE","BOLOGNA","ITALIA","ITA","VIA","VLE","VIALE","PIAZZA","TUTTI","TUTTO","DUE","TRE","WWW","COM","SRLS","SAS","NUM","TRANSAZIONE" };
+
+    /// <summary>
+    /// Parola chiave proposta per la regola di un negozio: la prima che lo identifica, mai la città.
+    /// Se è corta (es. "BAR") si aggiunge la successiva; se non ce n'è nessuna, tutto il nome.
+    /// </summary>
+    public static string ParolaChiave(string merchant)
+    {
+        var nome = merchant.Trim().ToUpperInvariant();
+        var t = Tokenizza(nome).Where(x => x.Length > 0).ToArray();
+        for (int i = 0; i < t.Length; i++)
+        {
+            if (!Significativo(t[i], ammettiCifre: false) || Generiche.Contains(t[i])) continue;
+            var due = i + 1 < t.Length ? $"{t[i]} {t[i + 1]}" : t[i];
+            return t[i].Length <= 4 && nome.Contains(due) ? due : t[i];
+        }
+        return nome;
+    }
+
     /// <summary>Solo lettere/cifre, in maiuscolo: "MC DONALD'S" → "MCDONALDS".</summary>
     public static string Squash(string? s)
     {

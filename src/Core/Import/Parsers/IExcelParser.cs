@@ -12,6 +12,8 @@ public sealed class RigaImportRaw
     public string? Note { get; init; }
     public string? IbanFile { get; init; }        // estratto dal file (per verifica conto, §5.2.1.4)
     public string? Errore { get; init; }
+    /// <summary>La banca esporta lo stesso movimento con testi diversi a seconda del tipo di file: cercare anche copie con altra causale.</summary>
+    public bool TestoVariabile { get; init; }
 }
 
 /// <summary>
@@ -23,6 +25,8 @@ public sealed class RisultatoParse
     public IReadOnlyList<RigaImportRaw> Righe { get; init; } = Array.Empty<RigaImportRaw>();
     public decimal? SaldoIniziale { get; init; }
     public decimal? SaldoFinale { get; init; }
+    /// <summary>Righe solo autorizzate, non ancora contabilizzate: non si importano (testo e importo possono cambiare).</summary>
+    public int RigheInAttesa { get; init; }
 
     public static RisultatoParse Solo(IReadOnlyList<RigaImportRaw> righe) => new() { Righe = righe };
 }

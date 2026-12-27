@@ -12,8 +12,8 @@
     <ApplicationTitle>ContiInTasca Portable</ApplicationTitle>
     <!-- Diverso dall'app con server (com.contiintasca.app): le due app possono stare insieme durante il passaggio. NON cambiarlo. -->
     <ApplicationId>com.gennaro.contiintasca.portable</ApplicationId>
-    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
-    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0.1</ApplicationDisplayVersion>
+    <ApplicationVersion>2</ApplicationVersion>
     <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <SatelliteResourceLanguages>it</SatelliteResourceLanguages>

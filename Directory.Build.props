@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <!-- Il repository usa hash SHA-256: SourceLink di .NET accetta solo SHA-1 e farebbe fallire la compilazione. -->
+    <EnableSourceLink>false</EnableSourceLink>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>

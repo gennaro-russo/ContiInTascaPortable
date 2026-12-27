@@ -153,6 +153,25 @@
             </MudAlert>
         }
 
+        @if (_inAttesa > 0)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
+                @(_inAttesa == 1 ? "1 movimento è solo autorizzato e non viene importato." : $"{_inAttesa} movimenti sono solo autorizzati e non vengono importati.")
+                Li troverai nel prossimo file, quando la banca li avrà contabilizzati.
+            </MudAlert>
+        }
+        @if (_possibiliDoppioni.Count > 0)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
+                <b>Forse già presenti (@_possibiliDoppioni.Count).</b> Stesso giorno e importo di un movimento in archivio, ma testo diverso.
+                Verranno importati: se sono doppioni, eliminali poi da Movimenti.
+                @foreach (var d in _possibiliDoppioni.Take(30))
+                {
+                    <div class="mt-1">@d.Data.ToString("dd/MM/yyyy") · @d.Importo.ToString("N2") € · «@d.TestoFile» / «@d.TestoArchivio»</div>
+                }
+            </MudAlert>
+        }
+
         <MudSimpleTable Dense="true" Hover="true" Style="overflow-x:auto">
             <thead>
                 <tr>
@@ -384,6 +403,8 @@
     private bool _validato;                 // true solo se tutti i file sono validi (zero errori)
     private readonly List<RisultatoFile> _anteprime = new();
     private readonly List<RigaErroreFile> _erroriValidazione = new();
+    private readonly List<PossibileDoppioneDto> _possibiliDoppioni = new();
+    private int _inAttesa;
     private readonly Dictionary<string, int> _merchantDaMappare = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<MerchantMap> _daMappare = new();
     private IReadOnlyList<CategoriaDto> _categorie = Array.Empty<CategoriaDto>();
@@ -453,6 +474,8 @@
         _validazioneEseguita = false;
         _anteprime.Clear();
         _erroriValidazione.Clear();
+        _possibiliDoppioni.Clear();
+        _inAttesa = 0;
         _merchantDaMappare.Clear();
         _daMappare.Clear();
         _risultatiFile.Clear();
@@ -497,6 +520,8 @@
         _validato = false;
         _anteprime.Clear();
         _erroriValidazione.Clear();
+        _possibiliDoppioni.Clear();
+        _inAttesa = 0;
         _merchantDaMappare.Clear();
         _daMappare.Clear();
         _risultatiFile.Clear();
@@ -535,6 +560,8 @@
                 {
                     _anteprime.Add(new RisultatoFile(file.Name, dto.TotaleRighe, dto.RigheInserite,
                         dto.RigheDuplicate, dto.RigheErrore, dto.TotaleImporti, null));
+                    _inAttesa += dto.RigheInAttesa;
+                    _possibiliDoppioni.AddRange(dto.PossibiliDoppioni ?? []);
                     foreach (var rg in dto.Dettaglio.Where(d => d.Errore is not null))
                         _erroriValidazione.Add(new RigaErroreFile(file.Name, rg.Riga, rg.Causale, rg.Errore));
                     if (dto.MerchantNonMappati is { } mnm)
@@ -561,7 +588,7 @@
         _daMappare.Clear();
         foreach (var kv in _merchantDaMappare.OrderByDescending(x => x.Value).Take(100))
         {
-            var keyword = PrimaParola(kv.Key);
+            var keyword = ContiInTasca.Service.Common.TestoBancario.ParolaChiave(kv.Key);
             _daMappare.Add(new MerchantMap
             {
                 Merchant = kv.Key,
@@ -575,14 +602,6 @@
             Snack.Add($"Validazione OK: {_anteprime.Count} file pronti per l'import.", Severity.Success);
         else
             Snack.Add("Validazione: rilevati errori, vedi l'elenco.", Severity.Warning);
-    }
-
-    /// <summary>Prima parola "significativa" (>=3 lettere) del merchant, in maiuscolo, come alias di default.</summary>
-    private static string PrimaParola(string merchant)
-    {
-        var token = merchant.Split(new[] { ' ', '\t', '-', '/', '*', '.' }, StringSplitOptions.RemoveEmptyEntries)
-            .FirstOrDefault(t => t.Length >= 3 && t.Any(char.IsLetter));
-        return (token ?? merchant).Trim().ToUpperInvariant();
     }
 
     /// <summary>Propone una categoria: match per nome con il merchant/keyword (es. "EUROSPIN" → categoria "Eurospin").</summary>

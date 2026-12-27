@@ -123,6 +123,10 @@ public sealed class ImportExcelService : IImportExcelService
         var esatte = righe.Where(r => string.IsNullOrEmpty(r.Errore))
             .GroupBy(r => (Chiave(r.DataMovimento, r.Importo, Tronca(r.Causale, 100)), TestoBancario.Squash(r.Note))).ToDictionary(g => g.Key, g => g.Count());
 
+        var perImporto = archivio.Values.SelectMany(l => l).ToLookup(m => m.Importo);
+        var usati = new HashSet<int>();
+        var possibili = new List<PossibileDoppioneDto>();
+
         foreach (var r in righe)
         {
             ct.ThrowIfCancellationRequested();
@@ -145,7 +149,7 @@ public sealed class ImportExcelService : IImportExcelService
 
             // Già presente? Si abbina una copia dell'archivio per volta: vedi TrovaCopia.
             var causale = Tronca(r.Causale, 100);
-            var esiste = TrovaCopia(archivio, esatte, r, causale);
+            var esiste = TrovaCopia(archivio, esatte, usati, r, causale) || TrovaCopiaAltroTesto(perImporto, esatte, usati, possibili, r, causale);
             if (esiste)
             {
                 duplicati++;   // conteggio soltanto (non aggiunto al dettaglio)
@@ -220,7 +224,7 @@ public sealed class ImportExcelService : IImportExcelService
             .ToList();
 
         return new RisultatoImportDto(contoId, conto.Conto, formato, righe.Count, inseriti, duplicati, errori, totale, dettaglio,
-            saldoIniz, dataIniz, saldoFin, dataFin, nonCategorizzate, merchantNonMappati);
+            saldoIniz, dataIniz, saldoFin, dataFin, nonCategorizzate, merchantNonMappati, parse.RigheInAttesa, possibili);
     }
 
     // ── Categorizzazione ────────────────────────────────────────────────────────
@@ -302,14 +306,52 @@ public sealed class ImportExcelService : IImportExcelService
     /// o senza note, una copia dal testo diverso che nessun'altra riga del file rivendica.
     /// </summary>
     private static bool TrovaCopia(Dictionary<(DateTime, decimal, string), List<CntMovimenti>> archivio,
-        Dictionary<((DateTime, decimal, string), string), int> esatte, RigaImportRaw r, string causale)
+        Dictionary<((DateTime, decimal, string), string), int> esatte, HashSet<int> usati, RigaImportRaw r, string causale)
     {
         var k = Chiave(r.DataMovimento, r.Importo, causale);
-        if (!archivio.TryGetValue(k, out var copie) || copie.Count == 0) return false;
+        if (!archivio.TryGetValue(k, out var tutte)) return false;
+        var copie = tutte.Where(m => !usati.Contains(m.MovimentoID)).ToList();
         var note = TestoBancario.Squash(r.Note);
         var trovata = copie.FirstOrDefault(m => TestoBancario.Squash(m.Note) == note)
                       ?? copie.FirstOrDefault(m => (m.Origine == 0 || string.IsNullOrWhiteSpace(m.Note)) && !esatte.ContainsKey((k, TestoBancario.Squash(m.Note))));
-        return trovata is not null && copie.Remove(trovata);
+        return trovata is not null && usati.Add(trovata.MovimentoID);
+    }
+
+    /// <summary>
+    /// ING descrive lo stesso movimento in modo diverso a seconda del file scaricato (e chi l'ha scritto a mano, in un altro ancora).
+    /// Si considera la stessa spesa solo con stesso giorno, stesso importo e almeno una parola della controparte in comune;
+    /// se combaciano solo giorno e importo si importa, ma lo si segnala.
+    /// </summary>
+    private static bool TrovaCopiaAltroTesto(ILookup<decimal, CntMovimenti> perImporto,
+        Dictionary<((DateTime, decimal, string), string), int> esatte, HashSet<int> usati, List<PossibileDoppioneDto> possibili, RigaImportRaw r, string causale)
+    {
+        if (!r.TestoVariabile) return false;
+        var candidati = perImporto[r.Importo].Where(m => !usati.Contains(m.MovimentoID)
+            && (m.DataMovimento.Date == r.DataMovimento.Date || m.DataContabile.Date == r.DataContabile.Date)
+            && !string.Equals(m.Movimento.Trim(), causale.Trim(), StringComparison.OrdinalIgnoreCase)
+            && !esatte.ContainsKey((Chiave(m.DataMovimento, m.Importo, m.Movimento), TestoBancario.Squash(m.Note)))).ToList();
+        if (candidati.Count == 0) return false;
+
+        var parole = ParoleControparte(r.Categoria);
+        var prelievo = Prelievo($"{r.Causale} {r.Note}");
+        var migliore = candidati
+            .Select(m => (m, Punti: prelievo && Prelievo($"{m.Movimento} {m.Note}") ? 1
+                : TestoBancario.Tokenizza($"{m.Movimento} {m.Note}").Distinct().Count(parole.Contains)))
+            .MaxBy(x => x.Punti);
+        if (migliore.Punti > 0) return usati.Add(migliore.m.MovimentoID);
+
+        possibili.Add(new(r.DataMovimento, r.Importo, r.Categoria ?? causale, migliore.m.Movimento));
+        return false;
+    }
+
+    private static bool Prelievo(string s) => s.Contains("PRELIEVO", StringComparison.OrdinalIgnoreCase) || s.Contains("PRELEVAMENTO", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Parole che identificano la controparte. L'ultima è di solito la città, comune a negozi diversi: si scarta.</summary>
+    private static HashSet<string> ParoleControparte(string? controparte)
+    {
+        var p = TestoBancario.Tokenizza(controparte).Where(t => t.Length > 0).ToList();
+        if (p.Count > 1) p.RemoveAt(p.Count - 1);
+        return p.Where(t => t.Length >= 3 && t != "ROMA" && t != "VIA" && TestoBancario.Significativo(t, ammettiCifre: false)).ToHashSet();
     }
 
     private static string Tronca(string s, int max) => s.Length > max ? s[..max] : s;

@@ -38,7 +38,12 @@ public sealed record RisultatoImportDto(
     decimal? SaldoFinale = null,
     DateTime? DataSaldoFinale = null,
     int RigheNonCategorizzate = 0,
-    IReadOnlyList<MerchantNonMappatoDto>? MerchantNonMappati = null);
+    IReadOnlyList<MerchantNonMappatoDto>? MerchantNonMappati = null,
+    int RigheInAttesa = 0,
+    IReadOnlyList<PossibileDoppioneDto>? PossibiliDoppioni = null);
+
+/// <summary>Riga nuova con stesso giorno e importo di un movimento già presente, ma testi che non si assomigliano: decide l'utente.</summary>
+public sealed record PossibileDoppioneDto(DateTime Data, decimal Importo, string TestoFile, string TestoArchivio);
 
 /// <summary>
 /// Merchant/causale ricorrente che NON ha trovato una regola di categoria, con quante righe lo
