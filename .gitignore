@@ -1,0 +1,11 @@
+bin/
+obj/
+.vs/
+*.user
+*.apk
+*.aab
+*.keystore
+*.jks
+firma/
+*.cit
+ContiInTasca-dati.json

@@ -1,0 +1,151 @@
+@inject PrivacyModeService Privacy
+
+@*
+    Grafico SVG generato come stringa (evita il conflitto del tag <text> con Razor).
+    - Tipo "linee": una linea per serie (2px); le serie "Tratteggiata" sono disegnate a tratti
+      (usato per la parte prevista). Valori null = buco nella linea.
+    - Tipo "barre": barre raggruppate per etichetta; le colonne con Attenuato[i] = true sono
+      semitrasparenti (mesi previsti).
+    Hover: una fascia invisibile per colonna con <title> che elenca i valori di tutte le serie.
+    In modalità privacy gli importi sull'asse e nei tooltip sono mascherati.
+*@
+
+@((MarkupString)Svg())
+
+@if (Serie.Count > 1)
+{
+    <div class="d-flex flex-wrap mt-1" style="gap:14px">
+        @foreach (var s in Serie.Where(s => !s.NascondiInLegenda))
+        {
+            <span class="d-inline-flex align-center" style="gap:6px; font-size:.8rem; color:var(--mud-palette-text-secondary)">
+                @if (Tipo == "barre")
+                {
+                    <span style="@($"width:12px;height:12px;border-radius:2px;background:{s.Colore};display:inline-block")"></span>
+                }
+                else
+                {
+                    <span style="@($"width:18px;height:0;border-top:2px {(s.Tratteggiata ? "dashed" : "solid")} {s.Colore};display:inline-block")"></span>
+                }
+                @s.Nome
+            </span>
+        }
+    </div>
+}
+
+@code {
+    public sealed record SerieGrafico(string Nome, string Colore, IReadOnlyList<double?> Valori,
+                                      bool Tratteggiata = false, bool NascondiInLegenda = false);
+
+    [Parameter] public string Tipo { get; set; } = "linee";
+    [Parameter] public IReadOnlyList<string> Etichette { get; set; } = Array.Empty<string>();
+    [Parameter] public IReadOnlyList<SerieGrafico> Serie { get; set; } = Array.Empty<SerieGrafico>();
+    /// <summary>Indice della prima colonna "prevista": vi si disegna il separatore "oggi" (-1 = nessuno).</summary>
+    [Parameter] public int IndiceSeparatore { get; set; } = -1;
+    /// <summary>Solo barre: colonne da attenuare (es. mesi previsti).</summary>
+    [Parameter] public IReadOnlyList<bool>? Attenuato { get; set; }
+    [Parameter] public int Altezza { get; set; } = 300;
+
+    private static readonly System.Globalization.CultureInfo It = System.Globalization.CultureInfo.GetCultureInfo("it-IT");
+    private const double W = 460, Ml = 66, Mr = 6, Mt = 12, Mb = 34;
+
+    private string Euro(double v) => Privacy.Attivo ? "•••" : v.ToString("#,##0", It) + " €";
+    private static string F(double v) => v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+    private static string Esc(string s) => System.Net.WebUtility.HtmlEncode(s);
+
+    private static double PassoTondo(double range)
+    {
+        if (range <= 0) return 1;
+        var grezzo = range / 5;
+        var mag = Math.Pow(10, Math.Floor(Math.Log10(grezzo)));
+        var n = grezzo / mag;
+        return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * mag;
+    }
+
+    private string Svg()
+    {
+        int n = Etichette.Count;
+        if (n == 0 || Serie.Count == 0) return string.Empty;
+        double h = Altezza, pw = W - Ml - Mr, ph = h - Mt - Mb;
+
+        var tutti = Serie.SelectMany(s => s.Valori).Where(v => v.HasValue).Select(v => v!.Value).ToList();
+        double min = tutti.Count > 0 ? tutti.Min() : 0, max = tutti.Count > 0 ? tutti.Max() : 1;
+        if (Tipo == "barre" || min > 0) min = Math.Min(0, min);
+        if (max < 0) max = 0;
+        if (max - min < 1e-9) max = min + 1;
+        var passo = PassoTondo(max - min);
+        min = Math.Floor(min / passo) * passo;
+        max = Math.Ceiling(max / passo) * passo;
+        double Y(double v) => Mt + ph - (v - min) / (max - min) * ph;
+        double colW = pw / n;
+        double X(int i) => Ml + colW * (i + 0.5);
+
+        var sb = new System.Text.StringBuilder();
+        sb.Append($"<svg viewBox=\"0 0 {F(W)} {F(h)}\" width=\"100%\" style=\"display:block;max-height:{F(h)}px\" role=\"img\">");
+
+        // Griglia recessiva + etichette asse Y.
+        for (double v = min; v <= max + passo / 2; v += passo)
+        {
+            var y = Y(v);
+            sb.Append($"<line x1=\"{F(Ml)}\" x2=\"{F(W - Mr)}\" y1=\"{F(y)}\" y2=\"{F(y)}\" style=\"stroke:var(--mud-palette-lines-default)\" stroke-width=\"{F(Math.Abs(v) < passo / 2 ? 1.5 : 0.6)}\" />");
+            sb.Append($"<text x=\"{F(Ml - 8)}\" y=\"{F(y + 4)}\" text-anchor=\"end\" font-size=\"12\" style=\"fill:var(--mud-palette-text-secondary)\">{Esc(Euro(v))}</text>");
+        }
+        // Etichette asse X (diradate).
+        int step = Math.Max(1, (int)Math.Ceiling(n / 6.0));
+        for (int i = 0; i < n; i += step)
+            sb.Append($"<text x=\"{F(X(i))}\" y=\"{F(h - 10)}\" text-anchor=\"middle\" font-size=\"12\" style=\"fill:var(--mud-palette-text-secondary)\">{Esc(Etichette[i])}</text>");
+
+        // Separatore "oggi".
+        if (IndiceSeparatore > 0 && IndiceSeparatore < n)
+        {
+            var xs = Ml + colW * IndiceSeparatore;
+            sb.Append($"<line x1=\"{F(xs)}\" x2=\"{F(xs)}\" y1=\"{F(Mt)}\" y2=\"{F(Mt + ph)}\" style=\"stroke:var(--mud-palette-text-secondary)\" stroke-dasharray=\"4 4\" stroke-width=\"1\" />");
+            sb.Append($"<text x=\"{F(xs + 4)}\" y=\"{F(Mt + 12)}\" font-size=\"12\" style=\"fill:var(--mud-palette-text-secondary)\">previsione →</text>");
+        }
+
+        if (Tipo == "barre")
+        {
+            int ns = Serie.Count;
+            double gruppo = colW * 0.72, bw = Math.Max(2, (gruppo - (ns - 1) * 2) / ns);
+            for (int i = 0; i < n; i++)
+            {
+                var op = Attenuato is { } a && i < a.Count && a[i] ? 0.45 : 1;
+                for (int s = 0; s < ns; s++)
+                {
+                    if (i >= Serie[s].Valori.Count || Serie[s].Valori[i] is not { } v) continue;
+                    double x0 = Ml + colW * i + (colW - gruppo) / 2 + s * (bw + 2);
+                    double y0 = Y(Math.Max(v, 0)), y1 = Y(Math.Min(v, 0));
+                    sb.Append($"<rect x=\"{F(x0)}\" y=\"{F(y0)}\" width=\"{F(bw)}\" height=\"{F(Math.Max(0.5, y1 - y0))}\" rx=\"2\" style=\"fill:{Serie[s].Colore};fill-opacity:{F(op)}\" />");
+                }
+            }
+        }
+        else
+        {
+            foreach (var s in Serie)
+            {
+                var punti = new System.Text.StringBuilder();
+                bool aperto = false;
+                for (int i = 0; i < Math.Min(n, s.Valori.Count); i++)
+                {
+                    if (s.Valori[i] is not { } v) { aperto = false; continue; }
+                    punti.Append(aperto ? " L" : " M").Append(F(X(i))).Append(' ').Append(F(Y(v)));
+                    aperto = true;
+                }
+                if (punti.Length == 0) continue;
+                var dash = s.Tratteggiata ? " stroke-dasharray=\"6 5\"" : "";
+                sb.Append($"<path d=\"{punti}\" fill=\"none\" style=\"stroke:{s.Colore}\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"{dash} />");
+            }
+        }
+
+        // Fasce di hover con tooltip nativo.
+        for (int i = 0; i < n; i++)
+        {
+            var righe = Serie.Where(s => i < s.Valori.Count && s.Valori[i].HasValue)
+                .GroupBy(s => s.Nome).Select(g => g.First())
+                .Select(s => $"{s.Nome}: {Euro(s.Valori[i]!.Value)}");
+            var tip = Esc(Etichette[i] + "\n" + string.Join("\n", righe));
+            sb.Append($"<rect x=\"{F(Ml + colW * i)}\" y=\"{F(Mt)}\" width=\"{F(colW)}\" height=\"{F(ph)}\" fill=\"transparent\"><title>{tip}</title></rect>");
+        }
+        sb.Append("</svg>");
+        return sb.ToString();
+    }
+}

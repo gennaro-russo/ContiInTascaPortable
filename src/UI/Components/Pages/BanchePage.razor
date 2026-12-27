@@ -1,0 +1,65 @@
+@page "/banche"
+@inject BancheApi Api
+@inject ISnackbar Snack
+@inject IDialogService Dialog
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+    <MudText Typo="Typo.h4">Banche</MudText>
+    <MudSpacer />
+    <MudTextField @bind-Value="ricerca" Label="Cerca banca" Variant="Variant.Outlined" Margin="Margin.Dense"
+                  Style="max-width:280px" Immediate="true" OnDebounceIntervalElapsed="CaricaAsync" DebounceInterval="300" />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="NuovaAsync">Nuova</MudButton>
+</MudStack>
+
+<MudDataGrid T="BancaDto" Items="_items" Hover="true" Dense="true" Loading="@_loading">
+    <Columns>
+        <PropertyColumn Property="x => x.Banca" Title="Banca" />
+        <TemplateColumn CellClass="d-flex justify-end">
+            <CellTemplate>
+                <MudIconButton Icon="@Icons.Material.Filled.Edit" Color="Color.Primary" Size="Size.Small"
+                               OnClick="@(() => ModificaAsync(context.Item))" />
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small"
+                               OnClick="@(() => EliminaAsync(context.Item))" />
+            </CellTemplate>
+        </TemplateColumn>
+    </Columns>
+</MudDataGrid>
+
+@code {
+    private List<BancaDto> _items = new();
+    private string? ricerca;
+    private bool _loading;
+
+    protected override async Task OnInitializedAsync() => await CaricaAsync();
+
+    private async Task CaricaAsync()
+    {
+        _loading = true;
+        try { _items = (await Api.ListaAsync(ricerca)).ToList(); }
+        finally { _loading = false; }
+    }
+
+    private async Task NuovaAsync()
+    {
+        var d = await Dialog.ShowAsync<NuovaBancaDialog>("Nuova banca",
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if ((await d.Result) is { Canceled: false }) await CaricaAsync();
+    }
+
+    private async Task ModificaAsync(BancaDto b)
+    {
+        var p = new DialogParameters { [nameof(NuovaBancaDialog.BancaDaModificare)] = b };
+        var d = await Dialog.ShowAsync<NuovaBancaDialog>("Modifica banca", p,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if ((await d.Result) is { Canceled: false }) await CaricaAsync();
+    }
+
+    private async Task EliminaAsync(BancaDto b)
+    {
+        var ok = await Dialog.ShowMessageBox("Eliminazione (fisica)", $"Eliminare '{b.Banca}'? L'operazione è bloccata se ha conti collegati.", yesText: "Elimina", cancelText: "Annulla");
+        if (ok != true) return;
+        var r = await Api.EliminaAsync(b.BancaID);
+        if (r.IsSuccessStatusCode) { Snack.Add("Banca eliminata.", Severity.Success); await CaricaAsync(); }
+        else { Snack.Add(await r.Content.ReadAsStringAsync(), Severity.Warning); }
+    }
+}

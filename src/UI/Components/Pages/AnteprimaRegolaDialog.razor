@@ -1,0 +1,68 @@
+@inject RegoleApi Api
+@inject PrivacyModeService Privacy
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-2">
+            Movimenti che questa regola aggiornerebbe (categoria mancante e/o tag mancanti) →
+            <b>@Categoria</b>@(string.IsNullOrWhiteSpace(Descrizione) ? "" : $" — {Descrizione}").
+        </MudText>
+
+        @if (_loading)
+        {
+            <MudProgressLinear Indeterminate="true" Class="my-3" />
+        }
+        else if (_movimenti.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true">Nessun movimento verrebbe categorizzato da questa regola.</MudAlert>
+        }
+        else
+        {
+            <MudText Typo="Typo.caption" Class="mb-2 d-block" Style="color:var(--mud-palette-text-secondary)">
+                @_movimenti.Count movimenti trovati.
+            </MudText>
+            <MudDataGrid T="MovimentoRegolaDto" Items="_movimenti" Dense="true" Hover="true" Height="420px" FixedHeader="true">
+                <Columns>
+                    <PropertyColumn Property="x => x.Data" Title="Data" Format="dd/MM/yyyy" />
+                    <PropertyColumn Property="x => x.Conto" Title="Conto" />
+                    <TemplateColumn Title="Causale"><CellTemplate>@Privacy.MascheraTesto(context.Item.Causale)</CellTemplate></TemplateColumn>
+                    <TemplateColumn Title="Importo" CellClass="text-right">
+                        <CellTemplate>
+                            @if (Privacy.Attivo)
+                            {
+                                <span>••• €</span>
+                            }
+                            else
+                            {
+                                <span style="color:@(context.Item.Importo < 0 ? "var(--mud-palette-error)" : "inherit")">@context.Item.Importo.ToString("N2", _it) €</span>
+                            }
+                        </CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn Title="Note"><CellTemplate>@Privacy.MascheraTesto(context.Item.Note)</CellTemplate></TemplateColumn>
+                </Columns>
+            </MudDataGrid>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Mud.Cancel())">Chiudi</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly System.Globalization.CultureInfo _it = System.Globalization.CultureInfo.GetCultureInfo("it-IT");
+
+    [CascadingParameter] private IMudDialogInstance Mud { get; set; } = default!;
+
+    [Parameter] public int RegolaID { get; set; }
+    [Parameter] public string Categoria { get; set; } = "";
+    [Parameter] public string? Descrizione { get; set; }
+
+    private IReadOnlyList<MovimentoRegolaDto> _movimenti = Array.Empty<MovimentoRegolaDto>();
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _movimenti = await Api.AnteprimaAsync(RegolaID); }
+        finally { _loading = false; }
+    }
+}

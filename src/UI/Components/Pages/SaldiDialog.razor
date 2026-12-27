@@ -1,0 +1,154 @@
+@inject SaldiApi Api
+@inject ISnackbar Snack
+
+@*
+    Storico saldi di un conto con confronto saldo↔movimenti.
+    - Inserimento manuale (data + saldo).
+    - Acquisizione automatica (ING/UniCredit) mostrata con chip "Import".
+    - Colonna Differenza: verde se 0 (quadratura), rosso se diversa.
+*@
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.subtitle1" Class="mb-2">
+            Saldi — <b>@Conto</b>
+        </MudText>
+
+        @* ── Inserimento manuale ── *@
+        <MudPaper Class="pa-3 mb-3" Elevation="0" Style="border:1px solid var(--mud-palette-lines-default)">
+            <MudGrid Spacing="2" AlignItems="AlignItems.End">
+                <MudItem xs="5">
+                    <MudDatePicker @bind-Date="_nuovaData" Label="Data" Variant="Variant.Outlined"
+                                   Margin="Margin.Dense" DateFormat="dd/MM/yyyy" MaxDate="DateTime.Today" />
+                </MudItem>
+                <MudItem xs="4">
+                    <MudTextField T="string" Value="_nuovoSaldoTesto" ValueChanged="OnSaldoChanged" Immediate="true"
+                                  Label="Saldo (€)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Adornment="Adornment.End" AdornmentText="€"
+                                  HelperText="@_saldoHelper" Error="@(_nuovoSaldoTesto.Length > 0 && _nuovoSaldo is null)" />
+                </MudItem>
+                <MudItem xs="3">
+                    <MudButton Color="Color.Primary" Variant="Variant.Filled" FullWidth="true"
+                               StartIcon="@Icons.Material.Filled.Add" OnClick="RegistraAsync" Disabled="@(_inCorso || _nuovoSaldo is null)">
+                        Registra
+                    </MudButton>
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+
+        @* ── Storico ── *@
+        @if (_loading)
+        {
+            <MudProgressLinear Indeterminate="true" />
+        }
+        else
+        {
+            <MudDataGrid T="SaldoStoricoDto" Items="_saldi" Dense="true" Hover="true">
+                <Columns>
+                    <PropertyColumn Property="x => x.DataSaldo" Title="Data" Format="dd/MM/yyyy" />
+                    <TemplateColumn Title="Saldo" CellClass="text-right">
+                        <CellTemplate>@context.Item.Saldo.ToString("N2", _it) €</CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn Title="Origine">
+                        <CellTemplate>
+                            @if (context.Item.Origine == OrigineSaldo.Import)
+                            { <MudChip T="string" Size="Size.Small" Color="Color.Info">Import</MudChip> }
+                            else
+                            { <MudChip T="string" Size="Size.Small">Manuale</MudChip> }
+                        </CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn Title="Saldo da movimenti" CellClass="text-right">
+                        <CellTemplate>
+                            @(context.Item.SaldoDaMovimenti is { } v ? $"{v.ToString("N2", _it)} €" : "—")
+                        </CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn Title="Differenza" CellClass="text-right">
+                        <CellTemplate>
+                            @if (context.Item.Differenza is { } diff)
+                            {
+                                <b style="color:@(diff == 0 ? "var(--mud-palette-success)" : "var(--mud-palette-error)")">
+                                    @diff.ToString("N2", _it) €
+                                </b>
+                            }
+                            else { <span>—</span> }
+                        </CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn CellClass="d-flex justify-end">
+                        <CellTemplate>
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small"
+                                           OnClick="@(() => EliminaAsync(context.Item))" />
+                        </CellTemplate>
+                    </TemplateColumn>
+                </Columns>
+                <NoRecordsContent><MudText>Nessun saldo registrato.</MudText></NoRecordsContent>
+            </MudDataGrid>
+
+            <MudText Typo="Typo.caption" Class="mt-2" Style="color:var(--mud-palette-text-secondary)">
+                Differenza = Saldo − (saldo precedente + somma movimenti dal saldo precedente a questa data).
+                Zero = quadratura corretta.
+            </MudText>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Mud.Close())">Chiudi</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly System.Globalization.CultureInfo _it = System.Globalization.CultureInfo.GetCultureInfo("it-IT");
+
+    [CascadingParameter] private IMudDialogInstance Mud { get; set; } = default!;
+
+    [Parameter] public int ContoID { get; set; }
+    [Parameter] public string Conto { get; set; } = "";
+
+    private IReadOnlyList<SaldoStoricoDto> _saldi = Array.Empty<SaldoStoricoDto>();
+    private DateTime? _nuovaData = DateTime.Today;
+    private string _nuovoSaldoTesto = "";
+    private decimal? _nuovoSaldo;
+    private string? _saldoHelper;
+    private bool _loading;
+    private bool _inCorso;
+
+    private void OnSaldoChanged(string? value)
+    {
+        // Sostituzione automatica "." -> "," durante la digitazione.
+        _nuovoSaldoTesto = InputDecimali.SostituisciPuntoConVirgola(value);
+        _nuovoSaldo = InputDecimali.Parse(_nuovoSaldoTesto);
+        _saldoHelper = _nuovoSaldo is { } v ? $"= {v.ToString("N2", _it)} €" : "Importo non valido";
+    }
+
+    protected override async Task OnInitializedAsync() => await CaricaAsync();
+
+    private async Task CaricaAsync()
+    {
+        _loading = true;
+        try { _saldi = await Api.ListaAsync(ContoID); }
+        finally { _loading = false; }
+    }
+
+    private async Task RegistraAsync()
+    {
+        if (_nuovaData is null) { Snack.Add("Seleziona una data.", Severity.Warning); return; }
+        if (_nuovoSaldo is null) { Snack.Add("Importo saldo non valido.", Severity.Warning); return; }
+        _inCorso = true;
+        try
+        {
+            var res = await Api.RegistraAsync(new RegistraSaldoRequest(ContoID, _nuovaData.Value, _nuovoSaldo.Value));
+            if (res is null) { Snack.Add("Registrazione non riuscita.", Severity.Error); return; }
+            Snack.Add("Saldo registrato.", Severity.Success);
+            _nuovoSaldoTesto = "";
+            _nuovoSaldo = null;
+            _saldoHelper = null;
+            await CaricaAsync();
+        }
+        finally { _inCorso = false; }
+    }
+
+    private async Task EliminaAsync(SaldoStoricoDto s)
+    {
+        var resp = await Api.EliminaAsync(ContoID, s.ContoSaldoStoricoID);
+        if (resp.IsSuccessStatusCode) { Snack.Add("Saldo eliminato.", Severity.Success); await CaricaAsync(); }
+        else Snack.Add("Eliminazione non riuscita.", Severity.Error);
+    }
+}

@@ -1,0 +1,141 @@
+@inject RegoleApi Api
+@inject ISnackbar Snack
+
+<MudDialog>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_descrizione" Label="Descrizione (facoltativa)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudSelect T="int?" @bind-Value="_contoPartenzaId" Label="Conto di partenza" Clearable="true"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="Qualsiasi">
+                    @foreach (var c in Conti)
+                    {
+                        <MudSelectItem T="int?" Value="@c.ContoID">@c.Conto</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="DirezioneRegola" @bind-Value="_direzione" Label="Direzione" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem Value="DirezioneRegola.Qualsiasi">Qualsiasi</MudSelectItem>
+                    <MudSelectItem Value="DirezioneRegola.Entrata">Entrata (importo &gt; 0)</MudSelectItem>
+                    <MudSelectItem Value="DirezioneRegola.Uscita">Uscita (importo &lt; 0)</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudSelect T="int?" @bind-Value="_contoArrivoId" Label="Conto di arrivo (proprio)" Clearable="true"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="Nessuno">
+                    @foreach (var c in Conti)
+                    {
+                        <MudSelectItem T="int?" Value="@c.ContoID">@c.Conto</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_ibanArrivo" Label="IBAN di arrivo (alternativa)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                              HelperText="Cercato nelle Note. Usa questo OPPURE il conto di arrivo." />
+            </MudItem>
+
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_noteLike" Label="Condizione Note (contiene)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                              HelperText="Facoltativa: la regola si applica solo se la Nota contiene questo testo." />
+            </MudItem>
+
+            <MudItem xs="12" sm="8">
+                <MudAutocomplete T="CategoriaDto" @bind-Value="_categoria" SearchFunc="CercaCategorie"
+                                 ToStringFunc="@(c => c?.PercorsoGerarchico ?? string.Empty)"
+                                 Label="Categoria da assegnare (facoltativa)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                 Clearable="true" Placeholder="Cerca categoria…"
+                                 HelperText="Vuota = la regola assegna solo i tag." />
+            </MudItem>
+            <MudItem xs="6" sm="2">
+                <MudNumericField T="int" @bind-Value="_priorita" Label="Priorità" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="6" sm="2" Class="d-flex align-center">
+                <MudSwitch T="bool" @bind-Value="_attivo" Color="Color.Primary" Label="Attiva" />
+            </MudItem>
+            <MudItem xs="12">
+                <TagSelettore @bind-Selezionati="_tagSel" Label="Tag da assegnare (facoltativi)" ConsentiCreazione="true"
+                              HelperText="I tag vengono aggiunti a TUTTI i movimenti che soddisfano la regola, anche se già categorizzati." />
+            </MudItem>
+        </MudGrid>
+
+        @if (errore is not null) { <MudAlert Severity="Severity.Error" Class="mt-2">@errore</MudAlert> }
+        <MudText Typo="Typo.caption" Class="mt-2 d-block" Style="color:var(--mud-palette-text-secondary)">
+            La priorità decide l'ordine: il numero più basso vince. Il "conto di arrivo" viene riconosciuto
+            se il suo IBAN compare nelle Note, tramite giroconto interno, collegando il Numero
+            Transazione (TRN UniCredit / codice ISP), oppure tramite la causale (UNI tra "PER:" e "TRN:",
+            ISP dopo "A Favore Di" + un intestatario) — sempre con importo opposto e data vicina.
+        </MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Mud.Cancel())">Annulla</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SalvaAsync" Disabled="_inCorso">Salva</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Mud { get; set; } = default!;
+
+    [Parameter] public RegolaCategorizzazioneDto? Regola { get; set; }
+    [Parameter] public IReadOnlyList<ContoDto> Conti { get; set; } = Array.Empty<ContoDto>();
+    [Parameter] public IReadOnlyList<CategoriaDto> Categorie { get; set; } = Array.Empty<CategoriaDto>();
+
+    private string? _descrizione;
+    private int? _contoPartenzaId;
+    private int? _contoArrivoId;
+    private string? _ibanArrivo;
+    private DirezioneRegola _direzione = DirezioneRegola.Qualsiasi;
+    private string? _noteLike;
+    private CategoriaDto? _categoria;
+    private IEnumerable<int> _tagSel = Array.Empty<int>();
+    private int _priorita = 100;
+    private bool _attivo = true;
+    private bool _inCorso;
+    private string? errore;
+
+    protected override void OnInitialized()
+    {
+        if (Regola is { } r)
+        {
+            _descrizione = r.Descrizione;
+            _contoPartenzaId = r.ContoPartenzaID;
+            _contoArrivoId = r.ContoArrivoID;
+            _ibanArrivo = r.IbanArrivo;
+            _direzione = r.Direzione;
+            _noteLike = r.NoteLike;
+            _categoria = Categorie.FirstOrDefault(c => c.CategoriaID == r.CategoriaID);
+            _priorita = r.Priorita;
+            _attivo = r.Attivo;
+            _tagSel = (r.Tags ?? Array.Empty<TagBreveDto>()).Select(t => t.TagID).ToList();
+        }
+    }
+
+    private Task<IEnumerable<CategoriaDto>> CercaCategorie(string? v, CancellationToken _)
+    {
+        IEnumerable<CategoriaDto> res = string.IsNullOrWhiteSpace(v)
+            ? Categorie
+            : Categorie.Where(c => c.PercorsoGerarchico.Contains(v, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(res.Take(50));
+    }
+
+    private async Task SalvaAsync()
+    {
+        errore = null;
+        if (_categoria is null && !_tagSel.Any()) { errore = "Indica una categoria e/o almeno un tag da assegnare."; return; }
+        _inCorso = true;
+        try
+        {
+            var req = new SalvaRegolaRequest(Regola?.RegolaID, _descrizione, _contoPartenzaId, _contoArrivoId,
+                _ibanArrivo, _direzione, _noteLike, _categoria?.CategoriaID, _priorita, _attivo, _tagSel.ToList());
+            var id = await Api.SalvaAsync(req);
+            if (id is null) { errore = "Salvataggio non riuscito."; return; }
+            Snack.Add("Regola salvata.", Severity.Success);
+            Mud.Close(DialogResult.Ok(true));
+        }
+        finally { _inCorso = false; }
+    }
+}

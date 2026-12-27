@@ -1,0 +1,193 @@
+@inject CategorieApi CatApi
+@inject MovimentiApi MovApi
+@inject ISnackbar Snack
+@inject PrivacyModeService Privacy
+
+@*
+    Anteprima dei movimenti di una proposta (con Note complete) + associazione dei movimenti
+    selezionati. Due modalità:
+    - CREA una nuova categoria (comportamento classico);
+    - ALIAS: la proposta diventa alias di una categoria ESISTENTE (i movimenti vanno lì e i
+      futuri import la riconosceranno automaticamente).
+*@
+
+<MudDialog>
+    <DialogContent>
+        @if (_loading)
+        {
+            <MudProgressLinear Indeterminate="true" />
+        }
+        else
+        {
+            <MudRadioGroup T="bool" @bind-Value="_creaNuova" Class="mb-1">
+                <MudRadio T="bool" Value="true" Color="Color.Primary" Dense="true">Crea nuova categoria</MudRadio>
+                <MudRadio T="bool" Value="false" Color="Color.Primary" Dense="true">Alias di categoria esistente</MudRadio>
+            </MudRadioGroup>
+
+            @if (_creaNuova)
+            {
+                <MudGrid Spacing="2" Class="mb-2">
+                    <MudItem xs="12" sm="7">
+                        <MudTextField @bind-Value="_nome" Label="Nome categoria" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      HelperText="«A > B» crea A sotto il padre e B sotto A; i movimenti vanno sull'ultima (B)." />
+                    </MudItem>
+                    <MudItem xs="12" sm="5">
+                        <MudAutocomplete T="CategoriaDto" @bind-Value="_padre" SearchFunc="CercaPadre"
+                                         ToStringFunc="@(c => c?.PercorsoGerarchico ?? string.Empty)"
+                                         Label="Categoria padre (vuoto = radice)" Variant="Variant.Outlined"
+                                         Margin="Margin.Dense" Clearable="true" />
+                    </MudItem>
+                </MudGrid>
+            }
+            else
+            {
+                <MudGrid Spacing="2" Class="mb-2">
+                    <MudItem xs="12" sm="7">
+                        <MudAutocomplete T="CategoriaDto" @bind-Value="_categoriaEsistente" SearchFunc="CercaPadre"
+                                         ToStringFunc="@(c => c?.PercorsoGerarchico ?? string.Empty)"
+                                         Label="Categoria esistente" Variant="Variant.Outlined"
+                                         Margin="Margin.Dense" Clearable="true"
+                                         Placeholder="Cerca la categoria a cui associare…" />
+                    </MudItem>
+                    <MudItem xs="12" sm="5">
+                        <MudTextField @bind-Value="_alias" Label="Alias (parola chiave)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      HelperText="Salvato come alias: i futuri import lo riconosceranno." />
+                    </MudItem>
+                </MudGrid>
+            }
+
+            <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-1">
+                <MudCheckBox T="bool" Value="TuttiSelezionati" ValueChanged="ToggleTutti" Size="Size.Small" Label="Seleziona tutti" />
+                <MudSpacer />
+                <MudText Typo="Typo.caption">@_righe.Count(r => r.Sel) di @_righe.Count selezionati</MudText>
+            </MudStack>
+
+            <div style="max-height:48vh; overflow:auto">
+                <MudSimpleTable Dense="true" Hover="true">
+                    <thead>
+                        <tr><th></th><th>Data</th><th>Causale</th><th>Note</th><th>Conto</th><th class="text-right">Importo</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in _righe)
+                        {
+                            <tr>
+                                <td><MudCheckBox T="bool" @bind-Value="r.Sel" Size="Size.Small" /></td>
+                                <td>@r.Mov.DataMovimento.ToString("dd/MM/yyyy")</td>
+                                <td>@r.Mov.Movimento</td>
+                                <td style="white-space:normal; max-width:360px">@r.Mov.Note</td>
+                                <td>@r.Mov.Conto</td>
+                                <td class="text-right">@Privacy.MascheraImporto(r.Mov.Importo)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </div>
+            @if (errore is not null) { <MudAlert Severity="Severity.Error" Class="mt-2">@errore</MudAlert> }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Mud.Cancel())">Chiudi</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="CreaAssociaAsync"
+                   Disabled="@(_loading || _inCorso || !_righe.Any(r => r.Sel) || (_creaNuova ? string.IsNullOrWhiteSpace(_nome) : (_categoriaEsistente is null || string.IsNullOrWhiteSpace(_alias))))">
+            @(_creaNuova ? $"Crea e associa ({_righe.Count(r => r.Sel)})" : $"Aggiungi alias e associa ({_righe.Count(r => r.Sel)})")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Mud { get; set; } = default!;
+
+    [Parameter] public string NomeProposto { get; set; } = "";
+    [Parameter] public IReadOnlyList<int> MovimentiIDs { get; set; } = Array.Empty<int>();
+    [Parameter] public IReadOnlyList<CategoriaDto> Categorie { get; set; } = Array.Empty<CategoriaDto>();
+
+    private sealed class Riga { public MovimentoDto Mov { get; init; } = default!; public bool Sel { get; set; } = true; }
+    private List<Riga> _righe = new();
+    private bool _creaNuova = true;              // true = crea nuova categoria; false = alias di esistente
+    private string _nome = "";
+    private CategoriaDto? _padre;
+    private CategoriaDto? _categoriaEsistente;   // modalità alias
+    private string _alias = "";                  // modalità alias (precompilato con la proposta)
+    private bool _loading = true;
+    private bool _inCorso;
+    private string? errore;
+
+    private bool TuttiSelezionati => _righe.Count > 0 && _righe.All(r => r.Sel);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _nome = NomeProposto;
+        _alias = NomeProposto;
+        var movs = await MovApi.PerIdsAsync(MovimentiIDs);
+        _righe = movs.Select(m => new Riga { Mov = m }).ToList();
+        _loading = false;
+    }
+
+    private Task<IEnumerable<CategoriaDto>> CercaPadre(string? v, CancellationToken _)
+    {
+        var pool = Categorie.Where(c => c.DataFine == null || c.DataFine > DateTime.Now);
+        if (!string.IsNullOrWhiteSpace(v))
+            pool = pool.Where(c => c.PercorsoGerarchico.Contains(v, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(pool.Take(50));
+    }
+
+    private void ToggleTutti(bool v) { foreach (var r in _righe) r.Sel = v; }
+
+    private async Task CreaAssociaAsync()
+    {
+        errore = null;
+        var ids = _righe.Where(r => r.Sel).Select(r => r.Mov.MovimentoID).ToList();
+        if (ids.Count == 0) return;
+        _inCorso = true;
+        try
+        {
+            int categoriaId;
+            string nomeCategoria;
+            string? aliasConservato = null;
+
+            if (_creaNuova)
+            {
+                if (string.IsNullOrWhiteSpace(_nome)) return;
+                var id = await CatApi.CreaAsync(new CreaCategoriaRequest(_nome.Trim(), _padre?.CategoriaID, DateTime.Today));
+                if (id is null) { errore = "Creazione categoria non riuscita (nome duplicato sotto lo stesso padre?)."; return; }
+                categoriaId = id.Value;
+                nomeCategoria = _nome.Trim();
+
+                // Se l'utente ha modificato il nome proposto, conserva l'originale come ALIAS della
+                // nuova categoria: i futuri import continueranno a riconoscere la parola chiave.
+                var proposto = NomeProposto.Trim();
+                if (!string.IsNullOrWhiteSpace(proposto)
+                    && !string.Equals(_nome.Trim(), proposto, StringComparison.OrdinalIgnoreCase))
+                {
+                    var ra = await CatApi.AssociaAliasAsync(categoriaId, proposto);
+                    if (ra.IsSuccessStatusCode)
+                        aliasConservato = proposto;
+                    else
+                        Snack.Add($"Categoria creata, ma alias «{proposto}» non aggiunto: {await ra.Content.ReadAsStringAsync()}", Severity.Warning);
+                }
+            }
+            else
+            {
+                if (_categoriaEsistente is null || string.IsNullOrWhiteSpace(_alias)) return;
+                // La proposta diventa ALIAS della categoria esistente (i futuri import la riconosceranno).
+                var ra = await CatApi.AssociaAliasAsync(_categoriaEsistente.CategoriaID, _alias.Trim());
+                if (!ra.IsSuccessStatusCode)
+                {
+                    errore = $"Alias non aggiunto: {await ra.Content.ReadAsStringAsync()}";
+                    return;
+                }
+                categoriaId = _categoriaEsistente.CategoriaID;
+                nomeCategoria = _categoriaEsistente.Categoria;
+            }
+
+            var n = await MovApi.AssegnaCategoriaMultiplaAsync(categoriaId, ids);
+            Snack.Add(_creaNuova
+                ? (aliasConservato is null
+                    ? $"Categoria «{nomeCategoria}» creata e associata a {n} movimenti."
+                    : $"Categoria «{nomeCategoria}» creata (alias «{aliasConservato}») e associata a {n} movimenti.")
+                : $"Alias «{_alias.Trim()}» aggiunto a «{nomeCategoria}»; associati {n} movimenti.", Severity.Success);
+            Mud.Close(DialogResult.Ok(true));
+        }
+        finally { _inCorso = false; }
+    }
+}

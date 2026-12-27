@@ -1,0 +1,96 @@
+@page "/impostazioni"
+@inject Serratura Serratura
+@inject IPiattaforma Piattaforma
+@inject PersoneApi Persone
+@inject AggiornamentoApp Aggiornamento
+@inject ISnackbar Snack
+
+<MudText Typo="Typo.h4" Class="mb-3">Impostazioni</MudText>
+
+<MudPaper Class="pa-4 mb-3" Elevation="0">
+    <MudText Typo="Typo.h6">Blocco</MudText>
+    <MudSwitch T="bool" Value="Serratura.Attivo" ValueChanged="BloccoAsync" Color="Color.Primary" Label="Chiedi impronta o PIN per aprire" />
+    @if (Serratura.Attivo)
+    {
+        <MudSelect T="int" Value="Serratura.Secondi" ValueChanged="@(v => Serratura.Secondi = v)" Label="Blocca quando esco dall'app" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
+            <MudSelectItem T="int" Value="0">Subito</MudSelectItem>
+            <MudSelectItem T="int" Value="60">Dopo 1 minuto</MudSelectItem>
+            <MudSelectItem T="int" Value="300">Dopo 5 minuti</MudSelectItem>
+        </MudSelect>
+    }
+</MudPaper>
+
+<MudPaper Class="pa-4 mb-3" Elevation="0">
+    <MudText Typo="Typo.h6">Intestatari dei conti</MudText>
+    <MudText Typo="Typo.body2" Class="mb-2">Servono a riconoscere i bonifici fra i vostri conti nelle regole.</MudText>
+    @foreach (var p in _persone)
+    {
+        <div class="d-flex align-center justify-space-between"><span>@p.Nome @p.Cognome</span>
+            <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" aria-label="Elimina" OnClick="@(() => TogliAsync(p.PersonaID))" /></div>
+    }
+    <MudTextField @bind-Value="_nome" Label="Nome" Variant="Variant.Outlined" Margin="Margin.Dense" />
+    <MudTextField @bind-Value="_cognome" Label="Cognome" Variant="Variant.Outlined" Margin="Margin.Dense" />
+    <MudButton Class="mt-2" Variant="Variant.Outlined" Color="Color.Primary" OnClick="AggiungiAsync">Aggiungi</MudButton>
+</MudPaper>
+
+<MudPaper Class="pa-4 mb-3" Elevation="0">
+    <MudText Typo="Typo.h6">Aggiornamenti</MudText>
+    <MudText Typo="Typo.body2">Versione installata: <b>@Piattaforma.Versione</b></MudText>
+    @if (Piattaforma.PuoAggiornare)
+    {
+        <MudSwitch T="bool" Value="Aggiornamento.Automatico" ValueChanged="@(v => Aggiornamento.Automatico = v)" Color="Color.Primary" Label="Controlla da solo all'apertura" />
+        <MudText Typo="Typo.caption" Class="d-block mb-2">È l'unico collegamento a Internet dell'app: scarica la versione da GitHub e non invia nessun dato.</MudText>
+        @if (Aggiornamento.Disponibile is { } n)
+        {
+            <MudAlert Severity="Severity.Info" Class="mb-2">È disponibile la versione <b>@n.Versione</b>. @n.Note</MudAlert>
+            @if (_avanzamento is { } a) { <MudProgressLinear Value="a" Color="Color.Primary" Class="mb-2" /> }
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="InstallaAsync" Disabled="_inCorso">@(_inCorso ? "Scarico…" : "Scarica e installa")</MudButton>
+        }
+        else { <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="ControllaAsync" Disabled="_inCorso">Controlla aggiornamenti</MudButton> }
+        @if (_esito is not null) { <MudText Typo="Typo.body2" Class="mt-2">@_esito</MudText> }
+    }
+</MudPaper>
+
+<MudPaper Class="pa-4 mb-3" Elevation="0">
+    <MudText Typo="Typo.h6">Registro errori</MudText>
+    <MudText Typo="Typo.body2" Class="mb-2">Contiene solo il tipo di errore e il punto del programma, senza movimenti né importi.</MudText>
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="LogAsync">Condividi il registro</MudButton>
+</MudPaper>
+
+@code {
+    private List<PersonaDto> _persone = [];
+    private string _nome = "", _cognome = "";
+    private bool _inCorso;
+    private double? _avanzamento;
+    private string? _esito;
+
+    protected override async Task OnInitializedAsync() => _persone = await Persone.ListaAsync();
+
+    private async Task BloccoAsync(bool v) { if (!await Serratura.ImpostaAsync(v)) Snack.Add("Impostazione non cambiata.", Severity.Warning); }
+
+    private async Task AggiungiAsync()
+    {
+        var e = await Persone.AggiungiAsync(_nome, _cognome);
+        if (e.Errore is not null) { Snack.Add(e.Errore, Severity.Warning); return; }
+        _nome = _cognome = ""; _persone = await Persone.ListaAsync();
+    }
+    private async Task TogliAsync(int id) { await Persone.EliminaAsync(id); _persone = await Persone.ListaAsync(); }
+
+    private async Task ControllaAsync()
+    {
+        _inCorso = true;
+        try { _esito = await Aggiornamento.ControllaAsync(); } finally { _inCorso = false; }
+    }
+    private async Task InstallaAsync()
+    {
+        _inCorso = true; _esito = null;
+        try { _esito = await Aggiornamento.InstallaAsync(v => { _avanzamento = v; InvokeAsync(StateHasChanged); }); }
+        finally { _inCorso = false; _avanzamento = null; }
+    }
+    private async Task LogAsync()
+    {
+        var t = CrashLogger.Leggi();
+        if (t.Length == 0) { Snack.Add("Nessun errore registrato.", Severity.Success); return; }
+        await Piattaforma.CondividiAsync("errori-contiintasca.txt", System.Text.Encoding.UTF8.GetBytes(t), "Registro errori");
+    }
+}

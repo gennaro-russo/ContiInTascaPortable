@@ -1,0 +1,88 @@
+@inject SaldiApi Api
+@inject ISnackbar Snack
+
+@*
+    Registrazione rapida di un saldo storicizzato (Origine = Manuale) dal riquadro saldi dei Movimenti.
+    L'importo accetta sia il punto sia la virgola: il punto viene sostituito automaticamente con la
+    virgola (InputDecimali) come separatore dei decimali.
+*@
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.subtitle1" Class="mb-3">
+            Registra saldo — <b>@Conto</b>
+        </MudText>
+
+        <MudGrid Spacing="2" AlignItems="AlignItems.Center">
+            <MudItem xs="12" sm="6">
+                <MudDatePicker @bind-Date="_data" Label="Data rilevamento" Variant="Variant.Outlined"
+                               Margin="Margin.Dense" DateFormat="dd/MM/yyyy" MaxDate="DateTime.Today" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField T="string" Value="_saldoTesto" ValueChanged="OnSaldoChanged" Immediate="true"
+                              Label="Saldo (€)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                              Adornment="Adornment.End" AdornmentText="€"
+                              HelperText="@_helper" Error="@(_saldoTesto.Length > 0 && _valore is null)" />
+            </MudItem>
+        </MudGrid>
+
+        @if (SaldoCalcolato is not null)
+        {
+            <MudButton Variant="Variant.Text" Size="Size.Small" Class="mt-1"
+                       StartIcon="@Icons.Material.Filled.Calculate" OnClick="UsaSaldoCalcolato">
+                Usa saldo calcolato (@SaldoCalcolato.Value.ToString("N2", _it) €)
+            </MudButton>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Mud.Cancel())">Annulla</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled"
+                   OnClick="RegistraAsync" Disabled="@(_inCorso || _valore is null || _data is null)">
+            Registra
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly System.Globalization.CultureInfo _it = System.Globalization.CultureInfo.GetCultureInfo("it-IT");
+
+    [CascadingParameter] private IMudDialogInstance Mud { get; set; } = default!;
+
+    [Parameter] public int ContoID { get; set; }
+    [Parameter] public string Conto { get; set; } = "";
+    /// <summary>Saldo calcolato come somma dei movimenti, usato per il prefill facoltativo.</summary>
+    [Parameter] public decimal? SaldoCalcolato { get; set; }
+
+    private DateTime? _data = DateTime.Today;
+    private string _saldoTesto = "";
+    private decimal? _valore;
+    private string? _helper;
+    private bool _inCorso;
+
+    private void OnSaldoChanged(string? value)
+    {
+        // Sostituzione automatica "." -> "," durante la digitazione.
+        _saldoTesto = InputDecimali.SostituisciPuntoConVirgola(value);
+        _valore = InputDecimali.Parse(_saldoTesto);
+        _helper = _valore is { } v ? $"= {v.ToString("N2", _it)} €" : "Importo non valido";
+    }
+
+    private void UsaSaldoCalcolato()
+    {
+        if (SaldoCalcolato is { } v) OnSaldoChanged(v.ToString("0.##", _it));
+    }
+
+    private async Task RegistraAsync()
+    {
+        if (_data is null || _valore is null) return;
+        _inCorso = true;
+        try
+        {
+            var res = await Api.RegistraAsync(new RegistraSaldoRequest(ContoID, _data.Value, _valore.Value));
+            if (res is null) { Snack.Add("Registrazione non riuscita.", Severity.Error); return; }
+            Snack.Add("Saldo registrato.", Severity.Success);
+            Mud.Close(DialogResult.Ok(true));
+        }
+        finally { _inCorso = false; }
+    }
+}

@@ -1,0 +1,96 @@
+@inject CategorieApi Api
+@inject MovimentiApi MovApi
+@inject IDialogService Dialog
+@inject ISnackbar Snack
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.subtitle1" Class="mb-2">Categoria: <b>@Categoria.Categoria</b></MudText>
+
+        <MudStack Row="true" AlignItems="AlignItems.End" Class="mb-3">
+            <MudTextField @bind-Value="nuovoAlias" Label="Nuovo alias" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="CaricaAliasAsync" Disabled="@_inCorso">Carica</MudButton>
+        </MudStack>
+
+        <MudTable T="CategoriaAliasDto" Items="_alias" Dense="true" Hover="true" Loading="@_loading">
+            <HeaderContent>
+                <MudTh>Alias</MudTh>
+                <MudTh></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.Alias</MudTd>
+                <MudTd Class="d-flex justify-end">
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(() => Rimuovi(context))" />
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent><MudText>Nessun alias.</MudText></NoRecordsContent>
+        </MudTable>
+
+        @if (!string.IsNullOrEmpty(errore)) { <MudAlert Severity="Severity.Warning" Class="mt-2">@errore</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Mud.Close(DialogResult.Ok(true)))">Chiudi</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Mud { get; set; } = default!;
+    [Parameter] public CategoriaDto Categoria { get; set; } = default!;
+
+    private List<CategoriaAliasDto> _alias = new();
+    private string nuovoAlias = "";
+    private bool _loading;
+    private bool _inCorso;
+    private string? errore;
+
+    protected override async Task OnInitializedAsync() => await CaricaAsync();
+
+    private async Task CaricaAsync()
+    {
+        _loading = true;
+        try { _alias = (await Api.AliasAsync(Categoria.CategoriaID)).ToList(); }
+        finally { _loading = false; }
+    }
+
+    private async Task CaricaAliasAsync()
+    {
+        errore = null;
+        if (string.IsNullOrWhiteSpace(nuovoAlias)) return;
+        _inCorso = true;
+        try
+        {
+            var keyword = nuovoAlias.Trim();
+            var r = await Api.AssociaAliasAsync(Categoria.CategoriaID, keyword);
+            if (r.IsSuccessStatusCode)
+            {
+                nuovoAlias = "";
+                await CaricaAsync();
+                await ProponiAssociazioneAsync(keyword);
+            }
+            else { errore = await r.Content.ReadAsStringAsync(); }
+        }
+        finally { _inCorso = false; }
+    }
+
+    /// <summary>Propone l'associazione dei movimenti senza categoria che contengono la parola chiave.</summary>
+    private async Task ProponiAssociazioneAsync(string keyword)
+    {
+        var candidati = await MovApi.NonCategorizzatiAsync(keyword);
+        if (candidati.Count == 0) return;
+        var p = new DialogParameters
+        {
+            [nameof(SuggerisciCategoriaDialog.CategoriaID)] = Categoria.CategoriaID,
+            [nameof(SuggerisciCategoriaDialog.CategoriaNome)] = Categoria.Categoria,
+            [nameof(SuggerisciCategoriaDialog.Keyword)] = keyword
+        };
+        await Dialog.ShowAsync<SuggerisciCategoriaDialog>("Associa movimenti esistenti", p,
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true });
+    }
+
+    private async Task Rimuovi(CategoriaAliasDto a)
+    {
+        var r = await Api.RimuoviAliasAsync(a.CategoriaAliasID);
+        if (r.IsSuccessStatusCode) await CaricaAsync();
+        else Snack.Add("Operazione fallita.", Severity.Error);
+    }
+}

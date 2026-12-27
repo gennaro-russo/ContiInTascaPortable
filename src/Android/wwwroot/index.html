@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- Nessuna risorsa esterna: tutto è dentro l'app. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'" />
+    <title>ContiInTasca</title>
+    <base href="/" />
+    <link rel="stylesheet" href="_content/MudBlazor/MudBlazor.min.css" />
+    <link rel="stylesheet" href="_content/ContiInTasca.UI/css/app.css" />
+</head>
+<body>
+    <div id="app"></div>
+    <div id="blazor-error-ui">Si è verificato un errore. <a href="" class="reload">Riavvia</a></div>
+    <script>
+        // Con un componente WebView vecchio l'app resterebbe bianca senza spiegazioni.
+        setTimeout(function () {
+            var a = document.getElementById('app');
+            if (a && !a.children.length) a.innerHTML = '<div style="padding:32px 20px;font:16px/1.5 sans-serif"><b>ContiInTasca non riesce ad aprirsi.</b><p>Aggiorna «Android System WebView» e Chrome dal Play Store, poi riapri l\'app. I tuoi dati non sono stati toccati.</p></div>';
+        }, 25000);
+    </script>
+    <script src="_framework/blazor.webview.js" autostart="false"></script>
+    <script src="_content/MudBlazor/MudBlazor.min.js"></script>
+</body>
+</html>

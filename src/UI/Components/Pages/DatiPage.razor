@@ -1,0 +1,101 @@
+@page "/dati"
+@inject GestoreFile Gestore
+@inject CustodeArchivio Custode
+@inject PostaInArrivo Posta
+@inject ISnackbar Snack
+@inject NavigationManager Nav
+
+<MudText Typo="Typo.h4" Class="mb-3">Backup e famiglia</MudText>
+
+@if (Custode.Errore is not null) { <MudAlert Severity="Severity.Warning" Class="mb-3">@Custode.Errore</MudAlert> }
+
+<MudPaper Class="pa-4 mb-3">
+    <MudText Typo="Typo.h6">Salva o invia i dati</MudText>
+    <MudText Typo="Typo.body2" Class="mb-2">
+        Crea un file con tutto l'archivio, cifrato con una password. Salvalo su Drive come backup oppure mandalo all'altro telefono.
+        @if (Gestore.UltimoBackup is { } u) { <span>Ultimo: <b>@u.ToString("dd/MM/yyyy HH:mm")</b>.</span> } else { <b>Non hai ancora fatto un backup.</b> }
+    </MudText>
+    @if (_chiedi)
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-3">Hai salvato il file fuori dal telefono, per esempio su Drive?
+            <div class="d-flex mt-2" style="gap:8px">
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => { Gestore.SegnaBackup(); _chiedi = false; })">Sì, è salvato</MudButton>
+                <MudButton Size="Size.Small" OnClick="@(() => _chiedi = false)">No</MudButton>
+            </div>
+        </MudAlert>
+    }
+    @if (!_esporta)
+    {
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.IosShare" OnClick="@(() => _esporta = true)">Crea il file</MudButton>
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">Senza questa password il file non si può più aprire. Annotala fuori dal telefono e non mandarla insieme al file.</MudAlert>
+        <CampoPassword @bind-Valore="_p1" Etichetta="Password (almeno 12 caratteri)" Aiuto="Quattro parole a caso vanno benissimo." />
+        <div class="mt-2"><CampoPassword @bind-Valore="_p2" Etichetta="Ripeti la password" /></div>
+        <div class="d-flex mt-3" style="gap:8px">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="EsportaAsync" Disabled="_inCorso">@(_inCorso ? "Cifro…" : "Cifra e condividi")</MudButton>
+            <MudButton OnClick="@(() => { _esporta = false; _p1 = _p2 = null; })" Disabled="_inCorso">Annulla</MudButton>
+        </div>
+    }
+</MudPaper>
+
+<MudPaper Class="pa-4 mb-3">
+    <MudText Typo="Typo.h6">Unisci i dati dell'altro telefono</MudText>
+    <MudText Typo="Typo.body2" Class="mb-3">
+        Aggiunge le novità del file ricevuto senza perdere le tue. Se avete modificato la stessa cosa, resta la modifica più recente.
+        Per restare allineati, dopo l'unione rimanda il tuo file.
+    </MudText>
+    <SceltaFileCit @ref="_unisci" Etichetta="Scegli il file ricevuto" Azione="Unisci" Conferma="UnisciAsync" Ricevuto="_ricevuto" />
+</MudPaper>
+
+<MudPaper Class="pa-4 mb-3">
+    <MudText Typo="Typo.h6">Ripristina o entra nell'archivio di famiglia</MudText>
+    <MudText Typo="Typo.body2" Class="mb-3"><b>Sostituisce</b> tutto quello che c'è su questo telefono con il contenuto del file.</MudText>
+    @if (!_ripristina)
+    {
+        <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="@(() => _ripristina = true)">Sostituisci i dati…</MudButton>
+    }
+    else { <SceltaFileCit Etichetta="Scegli il file .cit" Azione="Sostituisci i dati" Conferma="RipristinaAsync" /> }
+</MudPaper>
+
+@if (_errore is not null) { <MudAlert Severity="Severity.Error">@_errore</MudAlert> }
+
+@code {
+    private bool _chiedi, _esporta, _ripristina, _inCorso;
+    private string? _p1, _p2, _errore;
+    private SceltaFileCit? _unisci;
+    private (string, byte[])? _ricevuto;
+
+    protected override void OnInitialized() => _ricevuto = Posta.Ritira();
+
+    private async Task EsportaAsync()
+    {
+        _errore = Cifratura.ControllaPassword(_p1) ?? (_p1 != _p2 ? "Le due password non coincidono." : null);
+        if (_errore is not null) return;
+        await ProvaAsync(async () => { await Gestore.EsportaAsync(_p1!); _esporta = false; _p1 = _p2 = null; _chiedi = true; });
+    }
+
+    private Task UnisciAsync((byte[] File, string Password) x) => ProvaAsync(async () =>
+    {
+        var e = await Gestore.UnisciAsync(x.File, x.Password);
+        _unisci?.Annulla();
+        Snack.Add($"Unione completata: {e.Nuovi} nuovi, {e.Aggiornati} aggiornati, {e.Eliminati} eliminati" + (e.DoppioniTolti > 0 ? $", {e.DoppioniTolti} doppioni tolti." : "."), Severity.Success);
+    });
+
+    private Task RipristinaAsync((byte[] File, string Password) x) => ProvaAsync(async () =>
+    {
+        await Gestore.RipristinaAsync(x.File, x.Password);
+        Snack.Add("Dati sostituiti.", Severity.Success);
+        Nav.NavigateTo("");
+    });
+
+    private async Task ProvaAsync(Func<Task> op)
+    {
+        _inCorso = true; _errore = null; StateHasChanged();
+        try { await op(); }
+        catch (InvalidOperationException ex) { _errore = ex.Message; }
+        catch (Exception ex) { CrashLogger.Scrivi("DatiPage", ex); _errore = "Operazione non riuscita. I dati sul telefono non sono cambiati."; }
+        finally { _inCorso = false; }
+    }
+}

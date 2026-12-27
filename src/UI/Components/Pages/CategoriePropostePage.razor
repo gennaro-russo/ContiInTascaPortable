@@ -1,0 +1,87 @@
+@page "/categorie/proposte"
+@inject MovimentiApi MovApi
+@inject CategorieApi CatApi
+@inject IDialogService Dialog
+@inject ISnackbar Snack
+@inject PrivacyModeService Privacy
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+    <MudText Typo="Typo.h4">Categorie proposte</MudText>
+    <MudSpacer />
+    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" OnClick="CaricaAsync" Disabled="_loading">Aggiorna</MudButton>
+</MudStack>
+
+<MudText Typo="Typo.body2" Class="mb-3">
+    Proposte ricavate dall'analisi di <b>note e causali</b> dei movimenti <b>senza categoria</b>
+    (beneficiario/merchant e parole chiave ricorrenti, escluse quelle già coperte da categorie/alias).
+    Crea la categoria: ti verrà poi proposto di associare i movimenti corrispondenti.
+</MudText>
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else if (_proposte.Count == 0)
+{
+    <MudAlert Severity="Severity.Success">Nessuna nuova proposta: i movimenti ricorrenti risultano già coperti.</MudAlert>
+}
+else
+{
+    <MudDataGrid T="CategoriaPropostaDto" Items="_proposte" Dense="true" Hover="true">
+        <Columns>
+            <PropertyColumn Property="x => x.Keyword" Title="Proposta (parola chiave)" />
+            <TemplateColumn Title="N. movimenti">
+                <CellTemplate>
+                    <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small"
+                               OnClick="@(() => ApriAsync(context.Item))" Title="Vedi i movimenti">
+                        @context.Item.Conteggio
+                    </MudButton>
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="Importo totale" CellClass="text-right">
+                <CellTemplate>@Privacy.MascheraImporto(context.Item.ImportoTotale)</CellTemplate>
+            </TemplateColumn>
+            <PropertyColumn Property="x => x.EsempioCausale" Title="Esempio causale" />
+            <TemplateColumn CellClass="d-flex justify-end">
+                <CellTemplate>
+                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Add"
+                               OnClick="@(() => ApriAsync(context.Item))">Crea e associa</MudButton>
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+        <NoRecordsContent><MudText>Nessuna proposta.</MudText></NoRecordsContent>
+    </MudDataGrid>
+}
+
+@code {
+    private List<CategoriaPropostaDto> _proposte = new();
+    private IReadOnlyList<CategoriaDto> _categorie = Array.Empty<CategoriaDto>();
+    private bool _loading;
+
+    protected override async Task OnInitializedAsync() => await CaricaAsync();
+
+    private async Task CaricaAsync()
+    {
+        _loading = true;
+        try
+        {
+            _categorie = await CatApi.ListaAsync(null, false);
+            _proposte = (await MovApi.ProposteCategorieAsync()).ToList();
+        }
+        finally { _loading = false; }
+    }
+
+    private async Task ApriAsync(CategoriaPropostaDto p)
+    {
+        var par = new DialogParameters
+        {
+            [nameof(ProponiCategoriaDialog.NomeProposto)] = p.Keyword,
+            [nameof(ProponiCategoriaDialog.MovimentiIDs)] = p.MovimentiIDs,
+            [nameof(ProponiCategoriaDialog.Categorie)] = _categorie
+        };
+        var d = await Dialog.ShowAsync<ProponiCategoriaDialog>($"Proposta: {p.Keyword}", par,
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseOnEscapeKey = true });
+        if ((await d.Result) is { Canceled: false }) await CaricaAsync();
+    }
+}

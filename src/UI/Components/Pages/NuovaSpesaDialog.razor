@@ -1,0 +1,89 @@
+@inject MovimentiApi Api
+@inject ContiApi ContiApi
+@inject CategorieApi CatApi
+@inject ISnackbar Snack
+
+<MudDialog>
+    <DialogContent>
+        <MudSelect T="int" Label="Conto" @bind-Value="contoId" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelectItem T="int" Value="0">Scegli il conto</MudSelectItem>
+            @foreach (var c in _conti) { <MudSelectItem T="int" Value="c.ContoID">@c.Conto</MudSelectItem> }
+        </MudSelect>
+        <MudAutocomplete T="CategoriaDto" Label="Categoria" @bind-Value="categoria"
+                          SearchFunc="CercaCat" ToStringFunc="@(c => c?.PercorsoGerarchico ?? string.Empty)"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="mt-3" />
+        <MudTextField @bind-Value="movimento" Label="Causale" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+        <MudToggleGroup T="bool" @bind-Value="entrata" Color="Color.Primary" Class="mt-3">
+            <MudToggleItem Value="false">Uscita</MudToggleItem>
+            <MudToggleItem Value="true">Entrata</MudToggleItem>
+        </MudToggleGroup>
+        <CampoImporto @bind-Valore="importo" Class="mt-3" />
+        <MudDatePicker @bind-Date="dataMovimento" Label="Data movimento" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+        <MudDatePicker @bind-Date="dataContabile" Label="Data contabile (opz.)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+        <MudTextField @bind-Value="note" Label="Note" Lines="2" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+        @if (!string.IsNullOrEmpty(errore)) { <MudAlert Severity="Severity.Error" Class="mt-2">@errore</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Mud.Cancel())">Annulla</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SalvaAsync" Disabled="@_inCorso">@(_inCorso ? "Salva..." : "Salva")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Mud { get; set; } = default!;
+    private static readonly System.Globalization.CultureInfo _it = System.Globalization.CultureInfo.GetCultureInfo("it-IT");
+
+    private IReadOnlyList<ContoDto> _conti = Array.Empty<ContoDto>();
+    private IReadOnlyList<CategoriaDto> _categorie = Array.Empty<CategoriaDto>();
+
+    private int contoId;
+    private CategoriaDto? categoria;
+    private string movimento = "";
+    private decimal? importo;
+    private bool entrata;
+    private DateTime? dataMovimento = DateTime.Today;
+    private DateTime? dataContabile;
+    private string? note;
+    private string? errore;
+    private bool _inCorso;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _conti = (await ContiApi.ListaAsync(null, false));
+        if (_conti.Count == 1) contoId = _conti[0].ContoID;
+        _categorie = await CatApi.ListaAsync(null, false);
+    }
+
+    private Task<IEnumerable<CategoriaDto>> CercaCat(string? t, CancellationToken _)
+    {
+        IEnumerable<CategoriaDto> q = _categorie;
+        if (!string.IsNullOrWhiteSpace(t)) q = q.Where(c => c.PercorsoGerarchico.Contains(t, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(q.Take(50));
+    }
+
+    private async Task SalvaAsync()
+    {
+        errore = null;
+        if (contoId == 0 || categoria is null || string.IsNullOrWhiteSpace(movimento) || importo is null or 0 || dataMovimento is null)
+        { errore = "Compila conto, categoria, causale, importo e data."; return; }
+        _inCorso = true;
+        try
+        {
+            var req = new InserimentoSpesaRequest
+            {
+                Movimento = movimento.Trim(),
+                ContoID = contoId,
+                CategoriaID = categoria!.CategoriaID,
+                Importo = entrata ? Math.Abs(importo!.Value) : -Math.Abs(importo!.Value),
+                DataMovimento = dataMovimento!.Value,
+                DataContabile = dataContabile,
+                Note = note
+            };
+            var id = await Api.InserisciSpesaAsync(req);
+            if (id is null) { errore = "Inserimento fallito."; return; }
+            Snack.Add("Movimento creato.", Severity.Success);
+            Mud.Close(DialogResult.Ok(id.Value));
+        }
+        finally { _inCorso = false; }
+    }
+}

@@ -1,0 +1,106 @@
+@inject TagApi TagApi
+@inject ISnackbar Snack
+@implements IDisposable
+
+@*
+    Selettore multiplo di tag riusabile (Movimenti, dialog, regole, analisi).
+    - Elenca i tag visibili (personali + globali).
+    - Con ConsentiCreazione = true permette di creare al volo un tag se manca,
+      che viene subito selezionato.
+*@
+
+<MudSelect T="int" Label="@Label" MultiSelection="true"
+           SelectedValues="Selezionati" SelectedValuesChanged="SelezioneCambiataAsync"
+           ToStringFunc="@(id => _nomi.GetValueOrDefault(id) ?? string.Empty)"
+           Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Dense="true"
+           HelperText="@HelperText" Disabled="Disabled"
+           AnchorOrigin="Origin.BottomCenter">
+    @foreach (var t in _tags)
+    {
+        <MudSelectItem T="int" Value="@t.TagID">
+            <span class="d-inline-flex align-center" style="gap:6px">
+                <span style="@($"display:inline-block;width:10px;height:10px;border-radius:50%;background:{t.Colore ?? "var(--mud-palette-lines-default)"}")"></span>
+                @t.Tag
+            </span>
+        </MudSelectItem>
+    }
+</MudSelect>
+
+@if (ConsentiCreazione)
+{
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="mt-1">
+        <MudTextField T="string" @bind-Value="_nuovo" Label="Nuovo tag" Placeholder="Es. Vacanze 2026"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="50" Class="flex-grow-1"
+                      Immediate="true" OnKeyUp="TastoAsync" Disabled="Disabled" />
+        <MudTooltip Text="Crea il tag e selezionalo">
+            <MudIconButton Icon="@Icons.Material.Filled.NewLabel" Color="Color.Primary"
+                           OnClick="CreaAsync" Disabled="@(Disabled || _inCorso || string.IsNullOrWhiteSpace(_nuovo))" />
+        </MudTooltip>
+    </MudStack>
+}
+
+@code {
+    [Parameter] public IEnumerable<int> Selezionati { get; set; } = Array.Empty<int>();
+    [Parameter] public EventCallback<IEnumerable<int>> SelezionatiChanged { get; set; }
+    [Parameter] public string Label { get; set; } = "Tag";
+    [Parameter] public string? HelperText { get; set; }
+    [Parameter] public bool ConsentiCreazione { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+
+    private IReadOnlyList<TagBreveDto> _tags = Array.Empty<TagBreveDto>();
+    private Dictionary<int, string> _nomi = new();
+    private string? _nuovo;
+    private bool _inCorso;
+
+    protected override async Task OnInitializedAsync()
+    {
+        TagApi.TagCambiati += OnTagCambiati;
+        await CaricaAsync();
+    }
+
+    private async Task CaricaAsync()
+    {
+        _tags = await TagApi.VisibiliAsync();
+        _nomi = _tags.ToDictionary(t => t.TagID, t => t.Tag);
+    }
+
+    private void OnTagCambiati() => _ = InvokeAsync(async () => { await CaricaAsync(); StateHasChanged(); });
+
+    private async Task SelezioneCambiataAsync(IEnumerable<int>? valori)
+    {
+        Selezionati = valori?.ToList() ?? new List<int>();
+        await SelezionatiChanged.InvokeAsync(Selezionati);
+    }
+
+    private async Task TastoAsync(KeyboardEventArgs e)
+    {
+        if (e.Key is "Enter" or "NumpadEnter") await CreaAsync();
+    }
+
+    private async Task CreaAsync()
+    {
+        var nome = _nuovo?.Trim();
+        if (string.IsNullOrEmpty(nome) || _inCorso) return;
+
+        // Se esiste già un tag visibile con lo stesso nome lo si seleziona e basta.
+        var esistente = _tags.FirstOrDefault(t => string.Equals(t.Tag, nome, StringComparison.CurrentCultureIgnoreCase));
+        int? id = esistente?.TagID;
+        if (id is null)
+        {
+            _inCorso = true;
+            try
+            {
+                var (nuovoId, errore) = await TagApi.SalvaAsync(new SalvaTagRequest(null, nome, null, VisibilitaTag.Personale));
+                if (nuovoId is null) { Snack.Add(errore ?? "Creazione tag non riuscita.", Severity.Error); return; }
+                id = nuovoId;
+                await CaricaAsync();
+                Snack.Add($"Tag «{nome}» creato.", Severity.Success);
+            }
+            finally { _inCorso = false; }
+        }
+        _nuovo = null;
+        await SelezioneCambiataAsync(Selezionati.Append(id!.Value).Distinct());
+    }
+
+    public void Dispose() => TagApi.TagCambiati -= OnTagCambiati;
+}

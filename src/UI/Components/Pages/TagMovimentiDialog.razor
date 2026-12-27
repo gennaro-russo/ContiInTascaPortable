@@ -1,0 +1,108 @@
+@inject MovimentiApi MovApi
+@inject TagApi TagApi
+@inject ISnackbar Snack
+@inject PrivacyModeService Privacy
+@inject NavigationManager Nav
+
+@* Elenco dei movimenti legati a un tag, con possibilità di togliere il tag dai selezionati. *@
+
+<MudDialog>
+    <DialogContent>
+        @if (_caricamento)
+        {
+            <MudProgressLinear Indeterminate="true" />
+        }
+        else if (_righe.Count == 0)
+        {
+            <MudText>Nessun movimento ha questo tag.</MudText>
+        }
+        else
+        {
+            <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-1">
+                <MudCheckBox T="bool" Value="@(_righe.All(r => r.Sel))" ValueChanged="@(v => _righe.ForEach(r => r.Sel = v))"
+                             Size="Size.Small" Label="Seleziona tutti" />
+                <MudSpacer />
+                <MudText Typo="Typo.caption">
+                    @_righe.Count movimenti@(_righe.Count >= MaxRighe ? $" (primi {MaxRighe})" : "") ·
+                    Totale @Privacy.MascheraImporto(_righe.Sum(r => r.Mov.Importo))
+                </MudText>
+            </MudStack>
+            <div style="max-height:55vh; overflow:auto">
+                <MudSimpleTable Dense="true" Hover="true">
+                    <thead>
+                        <tr><th></th><th>Data</th><th>Causale</th><th>Categoria</th><th>Conto</th><th class="text-right">Importo</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in _righe)
+                        {
+                            <tr>
+                                <td><MudCheckBox T="bool" @bind-Value="r.Sel" Size="Size.Small" /></td>
+                                <td>@r.Mov.DataMovimento.ToString("dd/MM/yyyy")</td>
+                                <td style="max-width:360px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap"
+                                    title="@(Privacy.Attivo ? null : r.Mov.Note)">@Privacy.MascheraTesto(r.Mov.Descrizione ?? r.Mov.Movimento)</td>
+                                <td>@(r.Mov.Categoria ?? "—")</td>
+                                <td>@r.Mov.Conto</td>
+                                <td class="text-right" style="@(r.Mov.Importo < 0 ? "color:var(--mud-palette-error)" : "color:var(--mud-palette-success)")">
+                                    @Privacy.MascheraImporto(r.Mov.Importo)
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton StartIcon="@Icons.Material.Filled.OpenInNew" OnClick="ApriInMovimenti">Apri in Movimenti</MudButton>
+        <MudSpacer />
+        <MudButton Color="Color.Error" Variant="Variant.Outlined" OnClick="RimuoviAsync"
+                   Disabled="@(_inCorso || !_righe.Any(r => r.Sel))">
+            Togli tag dai selezionati (@_righe.Count(r => r.Sel))
+        </MudButton>
+        <MudButton OnClick="@(() => Mud.Close(DialogResult.Ok(_modificato)))">Chiudi</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Mud { get; set; } = default!;
+    [Parameter] public int TagID { get; set; }
+
+    private const int MaxRighe = 500;
+    private sealed class Riga { public MovimentoDto Mov { get; init; } = default!; public bool Sel { get; set; } }
+    private List<Riga> _righe = new();
+    private bool _caricamento = true, _inCorso, _modificato;
+
+    protected override async Task OnInitializedAsync() => await CaricaAsync();
+
+    private async Task CaricaAsync()
+    {
+        _caricamento = true;
+        try
+        {
+            var movs = await MovApi.RicercaAsync(new RicercaMovimentiRequest { TagIDs = new[] { TagID }, RigheXPagina = MaxRighe });
+            _righe = movs.Select(m => new Riga { Mov = m }).ToList();
+        }
+        finally { _caricamento = false; }
+    }
+
+    private async Task RimuoviAsync()
+    {
+        _inCorso = true;
+        try
+        {
+            var ids = _righe.Where(r => r.Sel).Select(r => r.Mov.MovimentoID).ToList();
+            var (esito, errore) = await TagApi.AssociaAsync(new AssociaTagMultiplaRequest(new[] { TagID }, ids, Rimuovi: true));
+            if (esito is null) { Snack.Add(errore ?? "Operazione non riuscita.", Severity.Error); return; }
+            Snack.Add($"Tag rimosso da {esito.Rimossi} movimenti.", Severity.Success);
+            _modificato = true;
+            await CaricaAsync();
+        }
+        finally { _inCorso = false; }
+    }
+
+    private void ApriInMovimenti()
+    {
+        Mud.Close(DialogResult.Ok(_modificato));
+        Nav.NavigateTo($"/movimenti?tag={TagID}");
+    }
+}

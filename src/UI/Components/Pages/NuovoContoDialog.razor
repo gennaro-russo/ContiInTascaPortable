@@ -1,0 +1,133 @@
+@inject ContiApi Api
+@inject TipologieContiApi TipApi
+@inject BancheApi BancheApi
+@inject ISnackbar Snack
+
+@*
+    Dialog unico per "nuovo conto" e "modifica conto".
+    - Se ContoDaModificare è null → CREA (POST).
+    - Se ContoDaModificare è valorizzato → MODIFICA (PUT).
+*@
+
+<MudDialog>
+    <DialogContent>
+        <MudSelect T="int" Label="Tipologia conto" @bind-Value="tipologiaId" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelectItem T="int" Value="0">Nessuno</MudSelectItem>
+            @foreach (var t in _tipologie.Where(x => x.DataFine == null || x.DataFine > DateTime.Now))
+            {
+                <MudSelectItem Value="t.ContoTipologiaID">
+                    @t.ContoTipologia @(t.IsContoBancario ? "(Bancario)" : "")
+                </MudSelectItem>
+            }
+        </MudSelect>
+        <MudTextField @bind-Value="conto" Label="Conto (descrizione)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+        <MudDatePicker @bind-Date="dataInizio" Label="Data apertura" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3"
+                       Disabled="@IsModifica" HelperText="@(IsModifica ? "Non modificabile in fase di modifica." : null)" />
+
+        @if (TipologiaSelezionataIsBancaria())
+        {
+            <MudSelect T="int?" Label="Banca" @bind-Value="bancaId" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3">
+                <MudSelectItem T="int?" Value="@((int?)null)">Nessuno</MudSelectItem>
+                @foreach (var b in _banche)
+                {
+                    <MudSelectItem T="int?" Value="b.BancaID">@b.Banca @(!string.IsNullOrEmpty(b.Indirizzo) ? " - " + b.Indirizzo : "")</MudSelectItem>
+                }
+            </MudSelect>
+            <MudTextField @bind-Value="iban" Label="IBAN" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+        }
+
+        @if (!string.IsNullOrEmpty(errore)) { <MudAlert Severity="Severity.Error" Class="mt-2">@errore</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Annulla">Annulla</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SalvaAsync" Disabled="@_inCorso">
+            @(_inCorso ? "Salva..." : "Salva")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Mud { get; set; } = default!;
+
+    /// <summary>Se valorizzato, il dialog opera in modalità MODIFICA. Lascia null per "nuovo conto".</summary>
+    [Parameter] public ContoDto? ContoDaModificare { get; set; }
+
+    private int tipologiaId;
+    private int? bancaId;
+    private string conto = "";
+    private string? iban;
+    private DateTime? dataInizio = DateTime.Today;
+    private string? errore;
+    private bool _inCorso;
+    private IReadOnlyList<ContoTipologiaDto> _tipologie = Array.Empty<ContoTipologiaDto>();
+    private IReadOnlyList<BancaDto> _banche = Array.Empty<BancaDto>();
+
+    private bool IsModifica => ContoDaModificare is not null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _tipologie = await TipApi.ListaAsync(null);
+        _banche    = await BancheApi.ListaAsync(null);
+
+        if (ContoDaModificare is not null)
+        {
+            tipologiaId = ContoDaModificare.ContoTipologiaID;
+            conto = ContoDaModificare.Conto;
+            dataInizio = ContoDaModificare.DataInizio;
+            bancaId = ContoDaModificare.BancaID;
+            iban = ContoDaModificare.IBAN;
+        }
+    }
+
+    private bool TipologiaSelezionataIsBancaria()
+        => _tipologie.FirstOrDefault(t => t.ContoTipologiaID == tipologiaId)?.IsContoBancario == true;
+
+    private async Task SalvaAsync()
+    {
+        errore = null;
+        if (tipologiaId == 0 || string.IsNullOrWhiteSpace(conto) || (!IsModifica && dataInizio is null))
+        { errore = "Compila tipologia, conto" + (IsModifica ? "." : " e data apertura."); return; }
+        _inCorso = true;
+        try
+        {
+            if (IsModifica)
+            {
+                var req = new ModificaContoRequest
+                {
+                    ContoID = ContoDaModificare!.ContoID,
+                    ContoTipologiaID = tipologiaId,
+                    Conto = conto.Trim(),
+                    BancaID = TipologiaSelezionataIsBancaria() ? bancaId : null,
+                    IBAN = TipologiaSelezionataIsBancaria() ? iban : null,
+                };
+                var r = await Api.ModificaAsync(req);
+                if (!r.IsSuccessStatusCode)
+                {
+                    errore = "Modifica fallita: " + await r.Content.ReadAsStringAsync();
+                    return;
+                }
+                Snack.Add("Conto aggiornato.", Severity.Success);
+                Mud.Close(DialogResult.Ok(ContoDaModificare.ContoID));
+            }
+            else
+            {
+                var req = new CreaContoRequest
+                {
+                    ContoTipologiaID = tipologiaId,
+                    Conto = conto.Trim(),
+                    DataInizio = dataInizio!.Value,
+                    BancaID = TipologiaSelezionataIsBancaria() ? bancaId : null,
+                    IBAN = TipologiaSelezionataIsBancaria() ? iban : null,
+                    Valuta = "EUR"
+                };
+                var id = await Api.CreaAsync(req);
+                if (id is null) { errore = "Creazione conto fallita (verifica IBAN/banca)."; return; }
+                Snack.Add("Conto creato.", Severity.Success);
+                Mud.Close(DialogResult.Ok(id.Value));
+            }
+        }
+        finally { _inCorso = false; }
+    }
+
+    private void Annulla() => Mud.Cancel();
+}

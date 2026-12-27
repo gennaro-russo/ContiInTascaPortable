@@ -1,0 +1,139 @@
+@page "/categorie"
+@inject CategorieApi Api
+@inject IPiattaforma Piattaforma
+@inject MovimentiApi MovApi
+@inject ISnackbar Snack
+@inject IDialogService Dialog
+@inject StatoRicercheService Stato
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+    <MudText Typo="Typo.h4">Categorie</MudText>
+    <MudSpacer />
+    <MudTextField @bind-Value="ricerca" Label="Cerca categoria" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:280px"
+                  Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Search"
+                  Immediate="true" OnDebounceIntervalElapsed="CaricaAsync" DebounceInterval="300" />
+    <MudSwitch @bind-Value="includiDisattivate" Color="Color.Primary" Label="Disattivate" />
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.FileDownload" OnClick="EsportaExcelAsync">Esporta Excel</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="NuovaAsync">Nuova</MudButton>
+</MudStack>
+
+<MudDataGrid T="CategoriaDto" Items="_items" Hover="true" Dense="true" Loading="@_loading">
+    <Columns>
+        <PropertyColumn Property="x => x.PercorsoGerarchico" Title="Gerarchia" />
+        <PropertyColumn Property="x => x.DataFine" Title="Fine" Format="dd/MM/yyyy" />
+        <TemplateColumn CellClass="d-flex justify-end">
+            <CellTemplate>
+                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Title="Modifica descrizione"
+                               OnClick="@(() => ModificaAsync(context.Item))" />
+                <MudIconButton Icon="@Icons.Material.Filled.DriveFileMove" Size="Size.Small" Title="Sposta (cambia padre)"
+                               OnClick="@(() => SpostaAsync(context.Item))" />
+                <MudIconButton Icon="@Icons.Material.Filled.Label" Size="Size.Small" Title="Alias"
+                               OnClick="@(() => GestisciAliasAsync(context.Item))" />
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small"
+                               OnClick="@(() => DisattivaAsync(context.Item))" Disabled="@(context.Item.DataFine != null)" />
+            </CellTemplate>
+        </TemplateColumn>
+    </Columns>
+    <NoRecordsContent><MudText>Nessuna categoria trovata.</MudText></NoRecordsContent>
+</MudDataGrid>
+
+@code {
+    private List<CategoriaDto> _items = new();
+    private string? ricerca;
+    private bool includiDisattivate;
+    private bool _loading;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Stato.Categorie.Valorizzato)
+        {
+            ricerca = Stato.Categorie.Ricerca;
+            includiDisattivate = Stato.Categorie.IncludiDisattivate;
+        }
+        await CaricaAsync();
+    }
+
+    private async Task CaricaAsync()
+    {
+        _loading = true;
+        try { _items = (await Api.ListaAsync(ricerca, includiDisattivate)).ToList(); }
+        finally { _loading = false; }
+        Stato.Categorie.Valorizzato = true;
+        Stato.Categorie.Ricerca = ricerca;
+        Stato.Categorie.IncludiDisattivate = includiDisattivate;
+    }
+
+    private async Task EsportaExcelAsync()
+    {
+        var bytes = await Api.ExportExcelAsync();
+        if (bytes is null || bytes.Length == 0) { Snack.Add("Export fallito.", Severity.Error); return; }
+        var nome = $"Categorie_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx";
+        await Piattaforma.CondividiAsync(nome, bytes, "Categorie");
+    }
+
+    private async Task NuovaAsync()
+    {
+        var p = new DialogParameters<NuovaCategoriaDialog> { { d => d.Categorie, _items } };
+        var d = await Dialog.ShowAsync<NuovaCategoriaDialog>("Nuova categoria", p, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if ((await d.Result) is { Canceled: false, Data: int nuovoId })
+        {
+            await CaricaAsync();
+            var nuova = _items.FirstOrDefault(c => c.CategoriaID == nuovoId);
+            if (nuova is not null)
+                await ProponiAssociazioneAsync(nuova.CategoriaID, nuova.Categoria);
+        }
+    }
+
+    /// <summary>Dopo la creazione di una categoria, propone i movimenti senza categoria che la contengono.</summary>
+    private async Task ProponiAssociazioneAsync(int categoriaId, string nome)
+    {
+        // Pre-controllo: apri il dialog solo se ci sono effettivamente movimenti candidati.
+        var candidati = await MovApi.NonCategorizzatiAsync(nome);
+        if (candidati.Count == 0) return;
+
+        var p = new DialogParameters
+        {
+            [nameof(SuggerisciCategoriaDialog.CategoriaID)] = categoriaId,
+            [nameof(SuggerisciCategoriaDialog.CategoriaNome)] = nome,
+            [nameof(SuggerisciCategoriaDialog.Keyword)] = nome
+        };
+        await Dialog.ShowAsync<SuggerisciCategoriaDialog>("Associa movimenti esistenti", p,
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true });
+    }
+
+    private async Task ModificaAsync(CategoriaDto c)
+    {
+        var p = new DialogParameters { [nameof(ModificaCategoriaDialog.Categoria)] = c };
+        var d = await Dialog.ShowAsync<ModificaCategoriaDialog>("Modifica categoria", p,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+        if ((await d.Result) is { Canceled: false }) await CaricaAsync();
+    }
+
+    private async Task SpostaAsync(CategoriaDto c)
+    {
+        var tutte = await Api.ListaAsync(null, false);   // elenco completo per scegliere il nuovo padre
+        var p = new DialogParameters
+        {
+            [nameof(SpostaCategoriaDialog.Categoria)] = c,
+            [nameof(SpostaCategoriaDialog.Tutte)] = tutte
+        };
+        var d = await Dialog.ShowAsync<SpostaCategoriaDialog>("Sposta categoria", p,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+        if ((await d.Result) is { Canceled: false }) await CaricaAsync();
+    }
+
+    private async Task DisattivaAsync(CategoriaDto c)
+    {
+        var ok = await Dialog.ShowMessageBox("Disattivazione", $"Disattivare '{c.Categoria}'?", yesText: "Disattiva", cancelText: "Annulla");
+        if (ok != true) return;
+        var r = await Api.DisattivaAsync(c.CategoriaID);
+        if (r.IsSuccessStatusCode) { Snack.Add("Categoria disattivata.", Severity.Success); await CaricaAsync(); }
+        else Snack.Add("Operazione non riuscita.", Severity.Error);
+    }
+
+    private async Task GestisciAliasAsync(CategoriaDto c)
+    {
+        var p = new DialogParameters<AliasDialog> { { d => d.Categoria, c } };
+        await Dialog.ShowAsync<AliasDialog>($"Alias — {c.Categoria}", p, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+    }
+}

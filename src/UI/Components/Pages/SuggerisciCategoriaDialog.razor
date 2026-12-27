@@ -1,0 +1,110 @@
+@inject MovimentiApi Api
+@inject ISnackbar Snack
+@inject PrivacyModeService Privacy
+
+@*
+    Dopo la creazione di una categoria, propone i movimenti SENZA categoria la cui causale/note
+    contiene la parola chiave (di norma il nome categoria). L'utente può deselezionare le righe.
+*@
+
+<MudDialog>
+    <DialogContent>
+        @if (_loading)
+        {
+            <MudProgressLinear Indeterminate="true" />
+        }
+        else if (_righe.Count == 0)
+        {
+            <MudText>Nessun movimento senza categoria contiene «<b>@Keyword</b>».</MudText>
+        }
+        else
+        {
+            <MudText Class="mb-2">
+                Trovati <b>@_righe.Count</b> movimenti senza categoria che contengono «<b>@Keyword</b>».
+                Verranno associati a <b>@CategoriaNome</b>. Deseleziona quelli da escludere.
+            </MudText>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-1">
+                <MudCheckBox T="bool" Value="TuttiSelezionati" ValueChanged="ToggleTutti" Size="Size.Small" Label="Seleziona tutti" />
+                <MudSpacer />
+                <MudText Typo="Typo.caption">@_righe.Count(r => r.Sel) selezionati</MudText>
+            </MudStack>
+            <div style="max-height:50vh; overflow:auto">
+                <MudSimpleTable Dense="true" Hover="true">
+                    <thead>
+                        <tr><th></th><th>Data</th><th>Causale</th><th>Note</th><th>Conto</th><th class="text-right">Importo</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in _righe)
+                        {
+                            <tr>
+                                <td><MudCheckBox T="bool" @bind-Value="r.Sel" Size="Size.Small" /></td>
+                                <td>@r.Mov.DataMovimento.ToString("dd/MM/yyyy")</td>
+                                <td>@Privacy.MascheraTesto(r.Mov.Movimento)</td>
+                                <td style="max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap"
+                                    title="@(Privacy.Attivo ? null : r.Mov.Note)">@Privacy.MascheraTesto(r.Mov.Note)</td>
+                                <td>@r.Mov.Conto</td>
+                                <td class="text-right">@Privacy.MascheraImporto(r.Mov.Importo)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Mud.Cancel())">Chiudi</MudButton>
+        @if (_righe.Count > 0)
+        {
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="AssociaAsync"
+                       Disabled="@(_inCorso || !_righe.Any(r => r.Sel))">
+                Associa selezionati (@_righe.Count(r => r.Sel))
+            </MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Mud { get; set; } = default!;
+
+    [Parameter] public int CategoriaID { get; set; }
+    [Parameter] public string CategoriaNome { get; set; } = "";
+    [Parameter] public string Keyword { get; set; } = "";
+
+    private sealed class Riga
+    {
+        public MovimentoDto Mov { get; init; } = default!;
+        public bool Sel { get; set; } = true;
+    }
+
+    private List<Riga> _righe = new();
+    private bool _loading = true;
+    private bool _inCorso;
+
+    private bool TuttiSelezionati => _righe.Count > 0 && _righe.All(r => r.Sel);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var movs = await Api.NonCategorizzatiAsync(Keyword);
+        _righe = movs.Select(m => new Riga { Mov = m }).ToList();
+        _loading = false;
+    }
+
+    private void ToggleTutti(bool v)
+    {
+        foreach (var r in _righe) r.Sel = v;
+    }
+
+    private async Task AssociaAsync()
+    {
+        var ids = _righe.Where(r => r.Sel).Select(r => r.Mov.MovimentoID).ToList();
+        if (ids.Count == 0) return;
+        _inCorso = true;
+        try
+        {
+            var n = await Api.AssegnaCategoriaMultiplaAsync(CategoriaID, ids);
+            Snack.Add($"{n} movimenti associati a «{CategoriaNome}».", Severity.Success);
+            Mud.Close(DialogResult.Ok(n));
+        }
+        finally { _inCorso = false; }
+    }
+}

@@ -1,0 +1,68 @@
+@inject PostaInArrivo Posta
+
+@* Scelta di un file .cit (dal selettore o arrivato con «Condividi») e relativa password. *@
+@if (_dati is null)
+{
+    <MudFileUpload T="IBrowserFile" FilesChanged="SceltoAsync">
+        <ActivatorContent><MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.FolderOpen">@Etichetta</MudButton></ActivatorContent>
+    </MudFileUpload>
+}
+else
+{
+    <MudText Typo="Typo.body2" Class="mb-2">File: <b>@_nome</b></MudText>
+    <CampoPassword @bind-Valore="_password" Etichetta="Password del file" />
+    <div class="d-flex mt-3" style="gap:8px">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_inCorso || string.IsNullOrEmpty(_password))" OnClick="ConfermaAsync">@(_inCorso ? "Attendi…" : Azione)</MudButton>
+        <MudButton OnClick="Annulla" Disabled="_inCorso">Annulla</MudButton>
+    </div>
+}
+@if (_errore is not null) { <MudAlert Severity="Severity.Error" Class="mt-2">@_errore</MudAlert> }
+
+@code {
+    [Parameter] public string Etichetta { get; set; } = "Scegli il file";
+    [Parameter] public string Azione { get; set; } = "Apri";
+    [Parameter] public EventCallback<(byte[], string)> Conferma { get; set; }
+    /// <summary>File già ricevuto da un'altra app.</summary>
+    [Parameter] public (string Nome, byte[] Dati)? Ricevuto { get; set; }
+
+    private byte[]? _dati;
+    private string _nome = "";
+    private string? _password, _errore;
+    private bool _inCorso;
+
+    public const long Massimo = 60 * 1024 * 1024;
+
+    protected override void OnInitialized() { if (Ricevuto is { } r) Usa(r.Nome, r.Dati); }
+
+    public static async Task<byte[]> LeggiAsync(IBrowserFile f)
+    {
+        if (f.Size > Massimo) throw new InvalidOperationException("File troppo grande.");
+        await using var s = f.OpenReadStream(Massimo);
+        using var ms = new MemoryStream();
+        await s.CopyToAsync(ms);
+        return ms.ToArray();
+    }
+
+    private async Task SceltoAsync(IBrowserFile? f)
+    {
+        if (f is null) return;
+        _errore = null;
+        try { Usa(f.Name, await LeggiAsync(f)); }
+        catch (Exception ex) { _errore = ex is InvalidOperationException ? ex.Message : "Non riesco a leggere il file."; }
+    }
+
+    private void Usa(string nome, byte[] dati)
+    {
+        if (!Cifratura.IsFileProtetto(dati)) { _errore = "Questo non è un file di ContiInTasca (.cit)."; return; }
+        _nome = nome; _dati = dati; _password = null;
+    }
+
+    private async Task ConfermaAsync()
+    {
+        _inCorso = true;
+        try { await Conferma.InvokeAsync((_dati!, _password!)); }
+        finally { _inCorso = false; _password = null; }
+    }
+
+    public void Annulla() { _dati = null; _password = null; _errore = null; }
+}

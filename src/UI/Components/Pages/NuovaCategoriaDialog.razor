@@ -1,0 +1,64 @@
+@inject CategorieApi Api
+@inject ISnackbar Snack
+
+<MudDialog>
+    <DialogContent>
+        <MudAutocomplete T="CategoriaDto" Label="Categoria padre (vuoto = radice)" @bind-Value="padre"
+                          SearchFunc="Cerca" ToStringFunc="@(c => c?.PercorsoGerarchico ?? string.Empty)"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Clearable="true" />
+        <MudTextField @bind-Value="nome" Label="Categoria" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3"
+                      HelperText="Suggerimento: «A > B > C» crea più livelli (A sotto il padre, B sotto A, C sotto B)." />
+
+        <MudDatePicker @bind-Date="dataInizio" Label="Data inizio validità" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+        @if (!string.IsNullOrEmpty(errore)) { <MudAlert Severity="Severity.Error" Class="mt-2">@errore</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Annulla">Annulla</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SalvaAsync" Disabled="@_inCorso">
+            @(_inCorso ? "Salva..." : "Salva")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Mud { get; set; } = default!;
+    [Parameter] public IReadOnlyList<CategoriaDto> Categorie { get; set; } = Array.Empty<CategoriaDto>();
+    /// <summary>Nome iniziale precompilato (es. dalla pagina Categorie Proposte).</summary>
+    [Parameter] public string? NomeIniziale { get; set; }
+
+    private CategoriaDto? padre;
+    private string nome = "";
+
+    protected override void OnInitialized()
+    {
+        if (!string.IsNullOrWhiteSpace(NomeIniziale)) nome = NomeIniziale.Trim();
+    }
+    private DateTime? dataInizio = DateTime.Today;
+    private string? errore;
+    private bool _inCorso;
+
+    private Task<IEnumerable<CategoriaDto>> Cerca(string? testo, CancellationToken _)
+    {
+        var attive = Categorie.Where(c => c.DataFine == null || c.DataFine > DateTime.Now);
+        if (string.IsNullOrWhiteSpace(testo)) return Task.FromResult(attive.Take(50));
+        var t = testo.Trim();
+        return Task.FromResult(attive.Where(c => c.PercorsoGerarchico.Contains(t, StringComparison.OrdinalIgnoreCase)).Take(50));
+    }
+
+    private async Task SalvaAsync()
+    {
+        errore = null;
+        if (string.IsNullOrWhiteSpace(nome) || dataInizio is null) { errore = "Compila categoria e data inizio."; return; }
+        _inCorso = true;
+        try
+        {
+            var id = await Api.CreaAsync(new CreaCategoriaRequest(nome.Trim(), padre?.CategoriaID, dataInizio.Value));
+            if (id is null) { errore = "Creazione fallita (duplicata sotto lo stesso padre?)."; return; }
+            Snack.Add("Categoria creata.", Severity.Success);
+            Mud.Close(DialogResult.Ok(id.Value));
+        }
+        finally { _inCorso = false; }
+    }
+
+    private void Annulla() => Mud.Cancel();
+}

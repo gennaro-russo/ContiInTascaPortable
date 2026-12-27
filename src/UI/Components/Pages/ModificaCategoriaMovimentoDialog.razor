@@ -1,0 +1,347 @@
+@inject CategorieApi CatApi
+@inject MovimentiApi Api
+@inject IDialogService Dialog
+@inject ISnackbar Snack
+@inject PrivacyModeService Privacy
+@inject TagApi TagApi
+
+@*
+    Modifica categoria/descrizione di un movimento, con due automatismi:
+    1) SUGGERIMENTO: se il movimento è senza categoria, all'apertura vengono proposte le
+       categorie i cui alias (anagrafica CntCategorieAlias) compaiono in causale/note.
+    2) PROPAGAZIONE: scelta la categoria, sotto compare l'elenco degli ALTRI movimenti
+       senza categoria che contengono gli alias della stessa; l'utente seleziona con i
+       flag quali associare insieme. Se la categoria non ha alias, viene proposto di
+       crearne uno a partire dalla causale.
+*@
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-2">
+            <b>@Privacy.MascheraTesto(Causale)</b>
+            <span class="d-block" style="color:var(--mud-palette-text-secondary)">@Riepilogo</span>
+            @if (!string.IsNullOrWhiteSpace(Note)) { <span class="d-block mt-1" style="overflow-wrap:anywhere;font-size:.85rem">@Privacy.MascheraTesto(Note)</span> }
+        </MudText>
+
+        @* ─── Categorie suggerite dagli alias in anagrafica ─────────────────── *@
+        @if (_suggerite.Count > 0)
+        {
+            <MudText Typo="Typo.caption" Class="d-block mb-1" Style="color:var(--mud-palette-text-secondary)">
+                Suggerite dall'anagrafica alias (clicca per selezionare):
+            </MudText>
+            <div class="mb-2">
+                @foreach (var s in _suggerite)
+                {
+                    <MudChip T="string" Color="@(_scelta?.CategoriaID == s.CategoriaID ? Color.Primary : Color.Default)"
+                             Size="Size.Small" Icon="@Icons.Material.Filled.AutoAwesome"
+                             OnClick="@(() => SelezionaSuggeritaAsync(s))">
+                        @s.Categoria <span style="opacity:.6">&nbsp;(@s.Alias)</span>
+                    </MudChip>
+                }
+            </div>
+        }
+
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+            <MudAutocomplete T="CategoriaDto" Value="_scelta" ValueChanged="CategoriaCambiataAsync"
+                             SearchFunc="Cerca"
+                             ToStringFunc="@(c => c?.PercorsoGerarchico ?? string.Empty)"
+                             Label="Categoria" Variant="Variant.Outlined" Margin="Margin.Dense"
+                             Clearable="true" ResetValueOnEmptyText="true" CoerceText="true"
+                             Placeholder="Cerca categoria…" Class="flex-grow-1" />
+            <MudTooltip Text="Aggiungi una nuova categoria">
+                <MudIconButton Icon="@Icons.Material.Filled.Add" Color="Color.Primary"
+                               OnClick="AggiungiCategoriaAsync" Disabled="_inCorso" />
+            </MudTooltip>
+        </MudStack>
+        <MudText Typo="Typo.caption" Class="mt-1 d-block" Style="color:var(--mud-palette-text-secondary)">
+            Non trovi la categoria? Aggiungila con «+». Lascia vuoto per togliere la categoria.
+        </MudText>
+        <MudTextField @bind-Value="_descrizione" Label="Descrizione" Variant="Variant.Outlined" Margin="Margin.Dense"
+                      Class="mt-3" MaxLength="200" Clearable="true"
+                      HelperText="Descrizione libera del movimento (vuota = nessuna descrizione)." />
+        <div class="mt-3">
+            <TagSelettore @bind-Selezionati="_tagSel" Label="Tag" ConsentiCreazione="true"
+                          HelperText="Uno o più tag, indipendenti dalla categoria." />
+        </div>
+
+        @* ─── Propagazione: movimenti simili senza categoria ─────────────────── *@
+        @if (_scelta is not null)
+        {
+            <MudDivider Class="my-3" />
+
+            @if (_cercaSimiliInCorso)
+            {
+                <MudProgressLinear Indeterminate="true" />
+            }
+            else
+            {
+                @if (_senzaAlias)
+                {
+                    <MudText Typo="Typo.body2" Class="mb-1">
+                        «<b>@_scelta.Categoria</b>» non ha alias in anagrafica: aggiungine uno per
+                        migliorare il riconoscimento (ora e nei prossimi import).
+                    </MudText>
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="mb-2">
+                        <MudTextField @bind-Value="_aliasProposto" Label="Nuovo alias" Variant="Variant.Outlined"
+                                      Margin="Margin.Dense" MaxLength="250" Class="flex-grow-1"
+                                      HelperText="Parola chiave ricavata da causale/note: modificala se serve." />
+                        <MudButton Color="Color.Primary" Variant="Variant.Outlined" OnClick="CreaAliasECercaAsync"
+                                   Disabled="@(_inCorso || string.IsNullOrWhiteSpace(_aliasProposto))">
+                            Crea alias e cerca
+                        </MudButton>
+                    </MudStack>
+                }
+                @if (_simili.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Style="color:var(--mud-palette-text-secondary)">
+                        Nessun altro movimento senza categoria contiene il nome o gli alias di «@_scelta.Categoria».
+                    </MudText>
+                }
+            }
+            @if (!_cercaSimiliInCorso && _simili.Count > 0)
+            {
+                <MudText Typo="Typo.body2" Class="mb-1">
+                    Altri <b>@_simili.Count</b> movimenti senza categoria contengono gli alias di
+                    «<b>@_scelta.Categoria</b>». Seleziona quelli da associare insieme:
+                </MudText>
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-1">
+                    <MudCheckBox T="bool" Value="TuttiSelezionati" ValueChanged="ToggleTutti" Size="Size.Small" Label="Seleziona tutti" />
+                    <MudSpacer />
+                    <MudText Typo="Typo.caption">@_simili.Count(r => r.Sel) selezionati</MudText>
+                </MudStack>
+                <div style="max-height:35vh; overflow:auto">
+                    <MudSimpleTable Dense="true" Hover="true">
+                        <thead>
+                            <tr><th></th><th>Data</th><th>Causale</th><th>Note</th><th>Conto</th><th class="text-right">Importo</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in _simili)
+                            {
+                                <tr>
+                                    <td><MudCheckBox T="bool" @bind-Value="r.Sel" Size="Size.Small" /></td>
+                                    <td>@r.Mov.DataMovimento.ToString("dd/MM/yyyy")</td>
+                                    <td>@Privacy.MascheraTesto(r.Mov.Movimento)</td>
+                                    <td style="max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap"
+                                        title="@(Privacy.Attivo ? null : r.Mov.Note)">@Privacy.MascheraTesto(r.Mov.Note)</td>
+                                    <td>@r.Mov.Conto</td>
+                                    <td class="text-right">@Privacy.MascheraImporto(r.Mov.Importo)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                </div>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Color="Color.Error" OnClick="@(() => Mud.Close(DialogResult.Ok("elimina")))">Elimina</MudButton>
+        <MudSpacer />
+        <MudButton OnClick="@(() => Mud.Cancel())">Annulla</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SalvaAsync" Disabled="_inCorso">
+            @(_scelta is not null && _simili.Any(r => r.Sel)
+                ? $"Salva (+{_simili.Count(r => r.Sel)} simili)"
+                : "Salva")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Mud { get; set; } = default!;
+
+    [Parameter] public int MovimentoID { get; set; }
+    [Parameter] public string Causale { get; set; } = "";
+    [Parameter] public string? Note { get; set; }
+    [Parameter] public int? CategoriaCorrenteID { get; set; }
+    [Parameter] public string? Riepilogo { get; set; }
+    [Parameter] public string? DescrizioneCorrente { get; set; }
+    [Parameter] public IReadOnlyList<TagBreveDto>? TagCorrenti { get; set; }
+
+    private IEnumerable<int> _tagSel = Array.Empty<int>();
+
+    private sealed class Riga
+    {
+        public MovimentoDto Mov { get; init; } = default!;
+        public bool Sel { get; set; } = true;
+    }
+
+    private IReadOnlyList<CategoriaDto> _categorie = Array.Empty<CategoriaDto>();
+    private IReadOnlyList<CategoriaSuggeritaDto> _suggerite = Array.Empty<CategoriaSuggeritaDto>();
+    private List<Riga> _simili = new();
+    private CategoriaDto? _scelta;
+    private string? _descrizione;
+    private string? _aliasProposto;
+    private bool _senzaAlias;
+    private bool _cercaSimiliInCorso;
+    private bool _inCorso;
+
+    private bool TuttiSelezionati => _simili.Count > 0 && _simili.All(r => r.Sel);
+    private void ToggleTutti(bool v) { foreach (var r in _simili) r.Sel = v; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _descrizione = DescrizioneCorrente;
+        _tagSel = (TagCorrenti ?? Array.Empty<TagBreveDto>()).Select(t => t.TagID).ToList();
+        _categorie = await CatApi.ListaAsync(null, false);
+        if (CategoriaCorrenteID is { } idCat)
+        {
+            // Per ID, non per nome: lo stesso nome può esistere sotto padri diversi. Comprende le disattivate.
+            _scelta = _categorie.FirstOrDefault(c => c.CategoriaID == idCat)
+                      ?? (await CatApi.ListaAsync(null, true)).FirstOrDefault(c => c.CategoriaID == idCat);
+        }
+        else
+        {
+            // Movimento senza categoria: suggerisci dalle parole chiave in anagrafica.
+            _suggerite = await Api.CategorieSuggeriteAsync(MovimentoID);
+        }
+    }
+
+    private Task<IEnumerable<CategoriaDto>> Cerca(string? value, CancellationToken ct)
+    {
+        IEnumerable<CategoriaDto> res = string.IsNullOrWhiteSpace(value)
+            ? _categorie
+            : _categorie.Where(c => c.PercorsoGerarchico.Contains(value, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(res.Take(50));
+    }
+
+    private Task SelezionaSuggeritaAsync(CategoriaSuggeritaDto s)
+        => CategoriaCambiataAsync(_categorie.FirstOrDefault(c => c.CategoriaID == s.CategoriaID));
+
+    /// <summary>Alla scelta della categoria carica i movimenti simili (o propone la creazione dell'alias).</summary>
+    private async Task CategoriaCambiataAsync(CategoriaDto? c)
+    {
+        _scelta = c;
+        _simili.Clear();
+        _senzaAlias = false;
+        if (c is null) return;
+
+        _cercaSimiliInCorso = true;
+        StateHasChanged();
+        try
+        {
+            // La ricerca dei simili usa anche il NOME della categoria, quindi parte sempre;
+            // se mancano alias viene proposto in parallelo di crearne uno.
+            var alias = await CatApi.AliasAsync(c.CategoriaID);
+            if (alias.Count == 0)
+            {
+                _senzaAlias = true;
+                _aliasProposto = ProponiAlias(Causale, Note);
+            }
+            var movs = await Api.NonCategorizzatiPerCategoriaAsync(c.CategoriaID, MovimentoID);
+            _simili = movs.Select(m => new Riga { Mov = m }).ToList();
+        }
+        finally { _cercaSimiliInCorso = false; }
+    }
+
+    /// <summary>Crea l'alias proposto sulla categoria scelta e cerca i movimenti simili.</summary>
+    private async Task CreaAliasECercaAsync()
+    {
+        if (_scelta is null || string.IsNullOrWhiteSpace(_aliasProposto)) return;
+        _inCorso = true;
+        try
+        {
+            var r = await CatApi.AssociaAliasAsync(_scelta.CategoriaID, _aliasProposto.Trim());
+            if (!r.IsSuccessStatusCode)
+            {
+                Snack.Add($"Alias non creato: {await r.Content.ReadAsStringAsync()}", Severity.Warning);
+                return;
+            }
+            _senzaAlias = false;
+            var movs = await Api.NonCategorizzatiPerCategoriaAsync(_scelta.CategoriaID, MovimentoID);
+            _simili = movs.Select(m => new Riga { Mov = m }).ToList();
+        }
+        finally { _inCorso = false; }
+    }
+
+    // Boilerplate bancario da scartare nella proposta dell'alias (versione ridotta lato client).
+    private static readonly HashSet<string> _stopword = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "PAGAMENTO","POS","CARTA","GOOGLE","APPLE","SAMSUNG","PAY","NFC","CONTACTLESS","MASTERCARD","MAESTRO","VISA",
+        "DEL","DI","DELLA","DELLO","DA","PER","CON","SU","EUR","EURO","ORE","PRESSO","ACQUISTO","OPERAZIONE",
+        "ADDEBITO","ACCREDITO","BONIFICO","SEPA","PAGOBANCOMAT","BANCOMAT","PRELIEVO","USCITA","ENTRATA",
+        "ISTANTANEO","ISTANTANEA","FAVORE","DISPOSTO","DISPOSTA","ORDINE","ORDINANTE","BENEFICIARIO",
+        "COMMISSIONE","COMMISSIONI","CANONE","IMPOSTA","BOLLO","RID","SDD","TRN","CRO","IBAN","BIC","REF","RIF",
+        "ALLE","IMPORTO","DIVISA","DIV"
+    };
+
+    /// <summary>
+    /// Propone un alias "saliente": prima il merchant dopo "presso" nelle note (POS),
+    /// altrimenti le prime parole non boilerplate/numeriche di note/causale.
+    /// </summary>
+    private static string ProponiAlias(string causale, string? note)
+    {
+        foreach (var s in new[] { note, causale })
+        {
+            if (string.IsNullOrWhiteSpace(s)) continue;
+            var mt = System.Text.RegularExpressions.Regex.Match(s, @"presso\s+(.+?)(?=\s+-\s|\s*$)",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!mt.Success) continue;
+            var parole = mt.Groups[1].Value
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+            while (parole.Count > 0 && parole[^1].All(char.IsDigit)) parole.RemoveAt(parole.Count - 1);
+            var v = string.Join(' ', parole.Take(3));
+            if (v.Length >= 3) return v;
+        }
+
+        foreach (var s in new[] { note, causale })
+        {
+            if (string.IsNullOrWhiteSpace(s)) continue;
+            var parole = s
+                .Split(new[] { ' ', '\t', '-', '/', '*', '.', ',', ':', ';', '=' }, StringSplitOptions.RemoveEmptyEntries)
+                .Where(p => p.Length >= 3 && !p.All(char.IsDigit) && !_stopword.Contains(p)
+                            && !System.Text.RegularExpressions.Regex.IsMatch(p, @"^X{3,}\d*$",
+                                   System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                .Take(3)
+                .ToList();
+            if (parole.Count > 0) return string.Join(' ', parole);
+        }
+        return "";
+    }
+
+    private async Task AggiungiCategoriaAsync()
+    {
+        var p = new DialogParameters<NuovaCategoriaDialog> { { d => d.Categorie, _categorie } };
+        var d = await Dialog.ShowAsync<NuovaCategoriaDialog>("Nuova categoria", p,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if ((await d.Result) is { Canceled: false, Data: int nuovoId })
+        {
+            _categorie = await CatApi.ListaAsync(null, false);
+            await CategoriaCambiataAsync(_categorie.FirstOrDefault(c => c.CategoriaID == nuovoId));  // pre-seleziona la nuova
+        }
+    }
+
+    private async Task SalvaAsync()
+    {
+        _inCorso = true;
+        try
+        {
+            // Se la categoria è stata disattivata e non l'hai cambiata, si aggiornano solo gli altri campi.
+            var r = await Api.AggiornaCategoriaAsync(MovimentoID, _scelta?.CategoriaID, _descrizione);
+            if (!r.IsSuccessStatusCode)
+            {
+                var msg = await r.Content.ReadAsStringAsync();
+                Snack.Add($"Operazione non riuscita: {msg}", Severity.Error);
+                return;
+            }
+
+            // Tag: si salvano solo se la selezione è cambiata.
+            var prima = (TagCorrenti ?? Array.Empty<TagBreveDto>()).Select(t => t.TagID).ToHashSet();
+            if (!prima.SetEquals(_tagSel))
+            {
+                var erroreTag = await TagApi.ImpostaTagMovimentoAsync(MovimentoID, _tagSel);
+                if (erroreTag is not null) Snack.Add($"Tag non aggiornati: {erroreTag}", Severity.Warning);
+            }
+
+            // Propagazione: associa anche i movimenti simili selezionati.
+            int extra = 0;
+            var ids = _simili.Where(x => x.Sel).Select(x => x.Mov.MovimentoID).ToList();
+            if (_scelta is not null && ids.Count > 0)
+                extra = await Api.AssegnaCategoriaMultiplaAsync(_scelta.CategoriaID, ids);
+
+            Snack.Add(extra > 0
+                ? $"Movimento aggiornato + {extra} simili associati a «{_scelta!.Categoria}»."
+                : "Movimento aggiornato.", Severity.Success);
+            Mud.Close(DialogResult.Ok(true));
+        }
+        finally { _inCorso = false; }
+    }
+}

@@ -1,0 +1,725 @@
+@page "/import-excel"
+@inject ImportExcelApi Api
+@inject PostaInArrivo Posta
+@inject ContiApi ContiApi
+@inject CategorieApi CatApi
+@inject ISnackbar Snack
+
+<MudText Typo="Typo.h4" GutterBottom="true">Importa da Excel</MudText>
+<MudText Typo="Typo.body2" Class="mb-3">
+    Scegli il conto e i file scaricati dall'home banking. Prima si controllano, poi si importano: i movimenti già presenti vengono saltati.
+</MudText>
+
+<MudPaper Class="pa-3 mb-3" Elevation="1">
+    <MudGrid Spacing="2">
+
+        @* ── Selezione conto ── *@
+        <MudItem xs="12" sm="6">
+            <MudSelect T="int" Label="Conto di destinazione"
+                       Value="contoId" ValueChanged="OnContoChanged"
+                       Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelectItem T="int" Value="0">Seleziona un conto…</MudSelectItem>
+                @foreach (var c in _conti)
+                {
+                    <MudSelectItem T="int" Value="c.ContoID">
+                        @c.Conto @(string.IsNullOrEmpty(c.Banca) ? "" : $"({c.Banca})")
+                    </MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+
+        @* ── Info movimenti già importati ── *@
+        <MudItem xs="12" sm="6">
+            @if (contoId > 0)
+            {
+                var info = _infoConti.FirstOrDefault(i => i.ContoID == contoId);
+                if (info is not null)
+                {
+                    if (info.NumMovimenti == 0)
+                    {
+                        <MudAlert Severity="Severity.Info" Dense="true">Nessun movimento ancora importato per questo conto.</MudAlert>
+                    }
+                    else
+                    {
+                        <MudAlert Severity="Severity.Normal" Dense="true">
+                            <b>@info.NumMovimenti</b> movimenti importati —
+                            dal <b>@info.DataMinImport?.ToString("dd/MM/yyyy")</b>
+                            al <b>@info.DataMaxImport?.ToString("dd/MM/yyyy")</b>
+                        </MudAlert>
+                    }
+                }
+            }
+        </MudItem>
+
+        @* ── Selezione formato (filtrato per banca) ── *@
+        <MudItem xs="12" sm="6">
+            <MudSelect T="FormatoFileImport" Label="Formato file" Value="formato" ValueChanged="OnFormatoChanged"
+                       Variant="Variant.Outlined" Margin="Margin.Dense"
+                       Disabled="@(contoId == 0)">
+                @foreach (var f in _formatiDisponibili)
+                {
+                    <MudSelectItem Value="f">@NomeFormato(f)</MudSelectItem>
+                }
+            </MudSelect>
+            @if (contoId > 0 && _formatiDisponibili.Count == 1)
+            {
+                <MudText Typo="Typo.caption" Class="ml-1 mt-1" Style="color:var(--mud-palette-text-secondary)">
+                    Formato rilevato automaticamente dalla banca del conto.
+                </MudText>
+            }
+        </MudItem>
+
+        @* ── Upload file (selezione multipla + drag&drop nativo Windows) ── *@
+        <MudItem xs="12">
+            @* MaximumFileCount: senza, MudFileUpload usa il default 10 e con >10 file NON invoca
+               FilesChanged (eccezione interna silenziosa) → "con troppi file non scatta". *@
+            <MudFileUpload T="IReadOnlyList<IBrowserFile>" Files="_files" FilesChanged="OnFilesChanged"
+                           MaximumFileCount="500"
+                           Disabled="@(contoId == 0 || _inCorso)">
+                <ActivatorContent>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.UploadFile"
+                               Disabled="@(contoId == 0 || _inCorso)">
+                        Seleziona file
+                    </MudButton>
+                </ActivatorContent>
+            </MudFileUpload>
+
+            <MudText Typo="Typo.caption" Class="ml-1 mt-1 d-block" Style="color:var(--mud-palette-text-secondary)">
+                Puoi selezionare più file dello stesso conto in una sola volta, poi premi «Controlla».
+            </MudText>
+
+            @if (_files is { Count: > 0 })
+            {
+                <MudText Class="mt-2" Typo="Typo.body2">
+                    <b>@_files.Count</b> file selezionati:
+                    @string.Join(", ", _files.Select(f => $"{f.Name} ({FormatSize(f.Size)})"))
+                </MudText>
+            }
+        </MudItem>
+
+        @* ── Barra di avanzamento (validazione / import) ── *@
+        @if (_inCorso)
+        {
+            <MudItem xs="12">
+                <MudText Typo="Typo.body2" Class="mb-1">@_faseTesto (@_progressivo/@_totaleFile)</MudText>
+                <MudProgressLinear Color="Color.Primary" Buffer="false"
+                                   Value="@(_totaleFile == 0 ? 0 : (double)_progressivo / _totaleFile * 100)" />
+            </MudItem>
+        }
+
+        @* ── Pulsanti ── *@
+        <MudItem xs="12">
+            <MudStack Row="true" Spacing="2">
+                <MudButton Variant="Variant.Filled" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.FactCheck"
+                           OnClick="ValidaTuttiAsync"
+                           Disabled="@(_files is null || _files.Count == 0 || contoId == 0 || _inCorso)">
+                    @(_validazioneEseguita ? "Ricontrolla" : "Controlla")
+                </MudButton>
+                <MudButton Color="Color.Primary" Variant="Variant.Filled"
+                           StartIcon="@Icons.Material.Filled.PlayArrow"
+                           OnClick="EsegueImportAsync"
+                           Disabled="@(!_validato || _inCorso)">
+                    Importa
+                </MudButton>
+            </MudStack>
+            @if (_validazioneEseguita && !_validato && !_inCorso)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Error" Class="mt-1 d-block">
+                    Correggi o rimuovi i file con errori, poi rivalida per abilitare l'import.
+                </MudText>
+            }
+        </MudItem>
+
+    </MudGrid>
+</MudPaper>
+
+@* ── Esito validazione (anteprima dry-run) ── *@
+@if (_validazioneEseguita && _anteprime.Count > 0)
+{
+    <MudPaper Class="pa-3 mb-3" Elevation="0" Style="border:1px solid var(--mud-palette-lines-default)">
+        <MudText Typo="Typo.h6" GutterBottom="true">Validazione (@_anteprime.Count file)</MudText>
+
+        @if (_validato)
+        {
+            <MudAlert Severity="Severity.Success" Dense="true" Class="mb-2">
+                Tutti i file sono validi. Puoi procedere con l'import.
+            </MudAlert>
+        }
+        else
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">
+                Rilevati errori: l'import è disabilitato finché non vengono risolti.
+            </MudAlert>
+        }
+
+        <MudSimpleTable Dense="true" Hover="true" Style="overflow-x:auto">
+            <thead>
+                <tr>
+                    <th>File</th>
+                    <th class="text-right">Righe</th>
+                    <th class="text-right">Da inserire</th>
+                    <th class="text-right">Duplicate</th>
+                    <th class="text-right">Errori</th>
+                    <th>Esito</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in _anteprime)
+                {
+                    <tr>
+                        <td>@r.NomeFile</td>
+                        <td class="text-right">@(r.Righe?.ToString() ?? "—")</td>
+                        <td class="text-right">@(r.Inserite?.ToString() ?? "—")</td>
+                        <td class="text-right">@(r.Duplicate?.ToString() ?? "—")</td>
+                        <td class="text-right">@(r.Errori?.ToString() ?? "—")</td>
+                        <td>
+                            @if (r.Errore is not null)
+                            { <MudChip T="string" Color="Color.Error" Size="Size.Small">@r.Errore</MudChip> }
+                            else if ((r.Errori ?? 0) > 0)
+                            { <MudChip T="string" Color="Color.Error" Size="Size.Small">@r.Errori righe in errore</MudChip> }
+                            else
+                            { <MudChip T="string" Color="Color.Success" Size="Size.Small">OK</MudChip> }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+
+        @if (_erroriValidazione.Count > 0)
+        {
+            <MudText Typo="Typo.subtitle2" Color="Color.Error" Class="mt-3 mb-1">
+                Errori rilevati (@_erroriValidazione.Count)
+            </MudText>
+            <MudSimpleTable Dense="true" Hover="true">
+                <thead>
+                    <tr><th>File</th><th>Riga</th><th>Causale</th><th>Errore</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var e in _erroriValidazione.Take(500))
+                    {
+                        <tr>
+                            <td>@e.File</td>
+                            <td>@e.Riga</td>
+                            <td>@e.Causale</td>
+                            <td><MudText Typo="Typo.caption" Color="Color.Error">@e.Errore</MudText></td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+            @if (_erroriValidazione.Count > 500)
+            {
+                <MudText Typo="Typo.caption" Class="mt-1">… e altri @(_erroriValidazione.Count - 500) errori.</MudText>
+            }
+        }
+
+        @* Merchant non riconosciuti: associazione rapida a una categoria (crea l'alias). *@
+        @if (_daMappare.Count > 0)
+        {
+            <MudStack Row="true" AlignItems="AlignItems.Center" Class="mt-3 mb-1">
+                <MudText Typo="Typo.subtitle2">Da categorizzare (@_daMappare.Count merchant senza regola)</MudText>
+                <MudSpacer />
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.AutoFixHigh"
+                           OnClick="AssociaTuttiAsync"
+                           Disabled="@(_associazioneInCorso || !_daMappare.Any(x => x.Categoria is not null))">
+                    Associa tutti i proposti
+                </MudButton>
+            </MudStack>
+            <MudText Typo="Typo.caption" Class="mb-2 d-block" Style="color:var(--mud-palette-text-secondary)">
+                Modifica la parola chiave se serve, scegli/conferma la categoria proposta e premi Associa.
+                L'alias viene creato e i prossimi import categorizzeranno automaticamente.
+            </MudText>
+            <MudSimpleTable Dense="true" Hover="true" Style="overflow-x:auto">
+                <thead>
+                    <tr>
+                        <th>Merchant</th>
+                        <th class="text-right">Mov.</th>
+                        <th>Parola chiave (alias)</th>
+                        <th>Categoria</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var m in _daMappare)
+                    {
+                        <tr>
+                            <td>@m.Merchant</td>
+                            <td class="text-right">@m.Conteggio</td>
+                            <td>
+                                <MudTextField @bind-Value="m.Keyword" Variant="Variant.Outlined"
+                                              Margin="Margin.Dense" Style="min-width:160px" />
+                            </td>
+                            <td>
+                                <MudAutocomplete T="CategoriaDto" @bind-Value="m.Categoria"
+                                                 SearchFunc="CercaCategorie"
+                                                 ToStringFunc="@(c => c?.PercorsoGerarchico ?? string.Empty)"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true"
+                                                 Style="min-width:240px" Placeholder="Cerca categoria…"
+                                                 Clearable="true" ResetValueOnEmptyText="true" CoerceText="true" />
+                            </td>
+                            <td>
+                                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                           OnClick="@(() => AssociaAsync(m))"
+                                           Disabled="@(_associazioneInCorso || m.Categoria is null || string.IsNullOrWhiteSpace(m.Keyword))">
+                                    Associa
+                                </MudButton>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+    </MudPaper>
+}
+
+@* ── Riepilogo per file ── *@
+@if (_risultatiFile.Count > 0)
+{
+    <MudPaper Class="pa-3 mb-3" Elevation="0" Style="border:1px solid var(--mud-palette-lines-default)">
+        <MudText Typo="Typo.h6" GutterBottom="true">Riepilogo import (@_risultatiFile.Count file)</MudText>
+
+        <MudStack Row="true" Spacing="3" Class="mb-3" Wrap="Wrap.Wrap">
+            <MudChip T="string" Color="Color.Success">Inserite totali: @_totInserite</MudChip>
+            <MudChip T="string" Color="Color.Warning">Duplicate totali: @_totDuplicate</MudChip>
+            <MudChip T="string" Color="Color.Error">Errori totali: @_totErrori</MudChip>
+            <MudChip T="string">Totale importi: @_totImporti.ToString("N2", _it) €</MudChip>
+        </MudStack>
+
+        <MudSimpleTable Dense="true" Hover="true" Style="overflow-x:auto">
+            <thead>
+                <tr>
+                    <th>File</th>
+                    <th class="text-right">Righe</th>
+                    <th class="text-right">Inserite</th>
+                    <th class="text-right">Duplicate</th>
+                    <th class="text-right">Errori</th>
+                    <th class="text-right">Totale</th>
+                    <th>Esito</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in _risultatiFile)
+                {
+                    <tr>
+                        <td>@r.NomeFile</td>
+                        <td class="text-right">@(r.Righe?.ToString() ?? "—")</td>
+                        <td class="text-right">@(r.Inserite?.ToString() ?? "—")</td>
+                        <td class="text-right">@(r.Duplicate?.ToString() ?? "—")</td>
+                        <td class="text-right">@(r.Errori?.ToString() ?? "—")</td>
+                        <td class="text-right">@(r.Totale is null ? "—" : $"{r.Totale.Value.ToString("N2", _it)} €")</td>
+                        <td>
+                            @if (r.Errore is not null)
+                            {
+                                <MudChip T="string" Color="Color.Error" Size="Size.Small">@r.Errore</MudChip>
+                            }
+                            else
+                            {
+                                <MudChip T="string" Color="Color.Success" Size="Size.Small">OK</MudChip>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+
+        @* Solo le righe in errore (evita di rendere migliaia di righe OK e saturare la WebView). *@
+        @if (_righeErrore.Count > 0)
+        {
+            <MudExpansionPanels Class="mt-3" Elevation="0">
+                <MudExpansionPanel Text="@($"Righe con errore ({_righeErrore.Count})")">
+                    <MudSimpleTable Dense="true" Hover="true">
+                        <thead>
+                            <tr><th>File</th><th>Riga</th><th>Causale</th><th>Errore</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var e in _righeErrore.Take(500))
+                            {
+                                <tr>
+                                    <td>@e.File</td>
+                                    <td>@e.Riga</td>
+                                    <td>@e.Causale</td>
+                                    <td><MudText Typo="Typo.caption" Color="Color.Error">@e.Errore</MudText></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                    @if (_righeErrore.Count > 500)
+                    {
+                        <MudText Typo="Typo.caption" Class="mt-1">… e altre @(_righeErrore.Count - 500) righe in errore.</MudText>
+                    }
+                </MudExpansionPanel>
+            </MudExpansionPanels>
+        }
+    </MudPaper>
+}
+
+@code {
+    private static readonly System.Globalization.CultureInfo _it = System.Globalization.CultureInfo.GetCultureInfo("it-IT");
+
+    private IReadOnlyList<ContoDto>         _conti       = Array.Empty<ContoDto>();
+    private IReadOnlyList<InfoImportContoDto> _infoConti  = Array.Empty<InfoImportContoDto>();
+    private List<FormatoFileImport>         _formatiDisponibili = new();
+
+    private int              contoId;
+    private FormatoFileImport formato = FormatoFileImport.IntesaSanpaolo_A19;
+    private IReadOnlyList<IBrowserFile>? _files;
+
+    /// <summary>File arrivato da un'altra app, trattato come uno scelto a mano.</summary>
+    private sealed class FileRicevuto(string nome, byte[] dati) : IBrowserFile
+    {
+        public string Name => nome;
+        public DateTimeOffset LastModified => DateTimeOffset.Now;
+        public long Size => dati.Length;
+        public string ContentType => "application/octet-stream";
+        public Stream OpenReadStream(long max = 512000, CancellationToken ct = default) => new MemoryStream(dati, false);
+    }
+    private bool             _inCorso;
+    private int              _progressivo;
+    private int              _totaleFile;
+    private string           _faseTesto = "";
+
+    // Validazione (dry-run) prima dell'import.
+    private bool _validazioneEseguita;
+    private bool _validato;                 // true solo se tutti i file sono validi (zero errori)
+    private readonly List<RisultatoFile> _anteprime = new();
+    private readonly List<RigaErroreFile> _erroriValidazione = new();
+    private readonly Dictionary<string, int> _merchantDaMappare = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<MerchantMap> _daMappare = new();
+    private IReadOnlyList<CategoriaDto> _categorie = Array.Empty<CategoriaDto>();
+    private bool _associazioneInCorso;
+
+    private sealed class MerchantMap
+    {
+        public string Merchant { get; init; } = "";
+        public int Conteggio { get; init; }
+        public string Keyword { get; set; } = "";
+        public CategoriaDto? Categoria { get; set; }
+    }
+
+    // Riepilogo import effettivo.
+    private readonly List<RisultatoFile> _risultatiFile = new();
+    private readonly List<RigaErroreFile> _righeErrore = new();
+    private int _totInserite, _totDuplicate, _totErrori;
+    private decimal _totImporti;
+
+    // Solo dati scalari di riepilogo: NON tratteniamo il RisultatoImportDto (che contiene tutte le
+    // righe di dettaglio) per non accumulare memoria su molti file → causa del crash della WebView.
+    private sealed record RisultatoFile(string NomeFile, int? Righe, int? Inserite, int? Duplicate,
+        int? Errori, decimal? Totale, string? Errore);
+    private sealed record RigaErroreFile(string File, int Riga, string Causale, string? Errore);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var contiTask = ContiApi.ListaAsync(null, false);
+        var infoTask  = Api.InfoContiAsync();
+        var catTask   = CatApi.ListaAsync(null, false);
+        await Task.WhenAll(contiTask, infoTask, catTask);
+        _conti     = contiTask.Result;
+        _infoConti = infoTask.Result;
+        _categorie = catTask.Result;
+        AggiornFormati(null);
+        if (Posta.Ritira() is { } f) _files = [new FileRicevuto(f.Nome, f.Dati)];
+    }
+
+    private void OnContoChanged(int id)
+    {
+        contoId   = id;
+        var conto = _conti.FirstOrDefault(c => c.ContoID == id);
+        AggiornFormati(conto);
+        InvalidaValidazione();
+    }
+
+    private void OnFilesChanged(IReadOnlyList<IBrowserFile> files)
+    {
+        // Operazione LEGGERA: memorizza soltanto la lista. La validazione (lettura file + chiamate
+        // di rete) parte su richiesta col pulsante "Valida", per non bloccare/crashare la selezione
+        // quando i file sono molti.
+        _files = files;
+        InvalidaValidazione();
+        StateHasChanged();
+    }
+
+    private void OnFormatoChanged(FormatoFileImport f)
+    {
+        formato = f;
+        InvalidaValidazione();
+    }
+
+    /// <summary>Azzera lo stato di validazione: l'import resta disabilitato finché non si rivalida.</summary>
+    private void InvalidaValidazione()
+    {
+        _validato = false;
+        _validazioneEseguita = false;
+        _anteprime.Clear();
+        _erroriValidazione.Clear();
+        _merchantDaMappare.Clear();
+        _daMappare.Clear();
+        _risultatiFile.Clear();
+    }
+
+    private void AggiornFormati(ContoDto? conto)
+    {
+        _formatiDisponibili = FormatiPerBanca(conto?.Banca);
+        if (!_formatiDisponibili.Contains(formato))
+            formato = _formatiDisponibili[0];
+    }
+
+    private static List<FormatoFileImport> FormatiPerBanca(string? banca)
+    {
+        var b = (banca ?? "").ToLowerInvariant();
+        if (b.Contains("intesa"))     return new() { FormatoFileImport.IntesaSanpaolo_A19 };
+        if (b.Contains("ing"))        return new() { FormatoFileImport.IngDirect_A1 };
+        if (b.Contains("unicredit"))  return new() { FormatoFileImport.Unicredit_XLS };
+        return Enum.GetValues<FormatoFileImport>().ToList();
+    }
+
+    private static string NomeFormato(FormatoFileImport f) => f switch
+    {
+        FormatoFileImport.IntesaSanpaolo_A19 => "Intesa Sanpaolo (A19)",
+        FormatoFileImport.IngDirect_A1       => "ING (Conto Arancio)",
+        FormatoFileImport.Unicredit_XLS      => "UniCredit (XLS)",
+        _                                     => f.ToString()
+    };
+
+    /// <summary>
+    /// Validazione/anteprima (dry-run) di tutti i file selezionati, con barra di avanzamento.
+    /// Non scrive nulla su DB. Abilita l'import solo se nessun file ha errori.
+    /// </summary>
+    private async Task ValidaTuttiAsync()
+    {
+        if (_files is null || _files.Count == 0 || contoId == 0) return;
+
+        _inCorso = true;
+        _faseTesto = "Validazione in corso…";
+        _progressivo = 0;
+        _validazioneEseguita = false;
+        _validato = false;
+        _anteprime.Clear();
+        _erroriValidazione.Clear();
+        _merchantDaMappare.Clear();
+        _daMappare.Clear();
+        _risultatiFile.Clear();
+
+        var daValidare = _files.ToList();
+        _totaleFile = daValidare.Count;
+
+        foreach (var file in daValidare)
+        {
+            _progressivo++;
+            StateHasChanged();
+            await Task.Yield(); // lascia ridisegnare la barra
+
+            try
+            {
+                byte[] bytes;
+                await using (var src = file.OpenReadStream(maxAllowedSize: 25 * 1024 * 1024))
+                {
+                    using var ms = new MemoryStream();
+                    await src.CopyToAsync(ms);
+                    bytes = ms.ToArray();
+                }
+
+                RisultatoImportDto? dto;
+                using (var upload = new MemoryStream(bytes, writable: false))
+                {
+                    dto = await Api.ValidaAsync(contoId, formato, upload, file.Name);
+                }
+                bytes = Array.Empty<byte>();
+
+                if (dto is null)
+                {
+                    _anteprime.Add(new RisultatoFile(file.Name, null, null, null, null, null, "Validazione fallita (conto/IBAN/formato)"));
+                }
+                else
+                {
+                    _anteprime.Add(new RisultatoFile(file.Name, dto.TotaleRighe, dto.RigheInserite,
+                        dto.RigheDuplicate, dto.RigheErrore, dto.TotaleImporti, null));
+                    foreach (var rg in dto.Dettaglio.Where(d => d.Errore is not null))
+                        _erroriValidazione.Add(new RigaErroreFile(file.Name, rg.Riga, rg.Causale, rg.Errore));
+                    if (dto.MerchantNonMappati is { } mnm)
+                        foreach (var m in mnm)
+                            _merchantDaMappare[m.Merchant] = _merchantDaMappare.GetValueOrDefault(m.Merchant) + m.Conteggio;
+                    dto = null;
+                }
+            }
+            catch (Exception ex)
+            {
+                CrashLogger.Scrivi("ImportExcel.ValidaTuttiAsync", ex, $"File: {file.Name}, conto: {contoId}, formato: {formato}");
+                _anteprime.Add(new RisultatoFile(file.Name, null, null, null, null, null, "Errore: " + ex.Message));
+            }
+
+            StateHasChanged();
+        }
+
+        _inCorso = false;
+        _validazioneEseguita = true;
+        // Valido solo se nessun file è fallito e nessuna riga è in errore.
+        _validato = _anteprime.All(a => a.Errore is null && (a.Errori ?? 0) == 0);
+
+        // Prepara la lista "da mappare" con parola chiave e categoria proposta.
+        _daMappare.Clear();
+        foreach (var kv in _merchantDaMappare.OrderByDescending(x => x.Value).Take(100))
+        {
+            var keyword = PrimaParola(kv.Key);
+            _daMappare.Add(new MerchantMap
+            {
+                Merchant = kv.Key,
+                Conteggio = kv.Value,
+                Keyword = keyword,
+                Categoria = ProponiCategoria(kv.Key, keyword)
+            });
+        }
+
+        if (_validato)
+            Snack.Add($"Validazione OK: {_anteprime.Count} file pronti per l'import.", Severity.Success);
+        else
+            Snack.Add("Validazione: rilevati errori, vedi l'elenco.", Severity.Warning);
+    }
+
+    /// <summary>Prima parola "significativa" (>=3 lettere) del merchant, in maiuscolo, come alias di default.</summary>
+    private static string PrimaParola(string merchant)
+    {
+        var token = merchant.Split(new[] { ' ', '\t', '-', '/', '*', '.' }, StringSplitOptions.RemoveEmptyEntries)
+            .FirstOrDefault(t => t.Length >= 3 && t.Any(char.IsLetter));
+        return (token ?? merchant).Trim().ToUpperInvariant();
+    }
+
+    /// <summary>Propone una categoria: match per nome con il merchant/keyword (es. "EUROSPIN" → categoria "Eurospin").</summary>
+    private CategoriaDto? ProponiCategoria(string merchant, string keyword)
+        => _categorie.FirstOrDefault(c => string.Equals(c.Categoria, keyword, StringComparison.OrdinalIgnoreCase))
+           ?? _categorie.FirstOrDefault(c => c.Categoria.Length >= 4
+                    && merchant.Contains(c.Categoria, StringComparison.OrdinalIgnoreCase));
+
+    private Task<IEnumerable<CategoriaDto>> CercaCategorie(string? value, CancellationToken ct)
+    {
+        IEnumerable<CategoriaDto> res = string.IsNullOrWhiteSpace(value)
+            ? _categorie
+            : _categorie.Where(c => c.PercorsoGerarchico.Contains(value, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(res.Take(50));
+    }
+
+    private async Task AssociaAsync(MerchantMap m)
+    {
+        if (m.Categoria is null || string.IsNullOrWhiteSpace(m.Keyword)) return;
+        _associazioneInCorso = true;
+        try
+        {
+            var r = await CatApi.AssociaAliasAsync(m.Categoria.CategoriaID, m.Keyword.Trim());
+            if (r.IsSuccessStatusCode)
+            {
+                _daMappare.Remove(m);
+                Snack.Add($"Alias '{m.Keyword.Trim()}' associato.", Severity.Success);
+            }
+            else
+            {
+                var msg = await r.Content.ReadAsStringAsync();
+                Snack.Add($"Associazione non riuscita: {msg}", Severity.Error);
+            }
+        }
+        finally { _associazioneInCorso = false; }
+    }
+
+    private async Task AssociaTuttiAsync()
+    {
+        _associazioneInCorso = true;
+        try
+        {
+            int ok = 0;
+            foreach (var m in _daMappare.Where(x => x.Categoria is not null && !string.IsNullOrWhiteSpace(x.Keyword)).ToList())
+            {
+                var r = await CatApi.AssociaAliasAsync(m.Categoria!.CategoriaID, m.Keyword.Trim());
+                if (r.IsSuccessStatusCode) { _daMappare.Remove(m); ok++; }
+                StateHasChanged();
+            }
+            Snack.Add($"{ok} alias associati. Rivalida per applicare le categorie.", Severity.Success);
+        }
+        finally { _associazioneInCorso = false; }
+    }
+
+    private async Task EsegueImportAsync()
+    {
+        if (!_validato || _files is null || _files.Count == 0 || contoId == 0) return;
+
+        _inCorso = true;
+        _faseTesto = "Import in corso…";
+        _progressivo = 0;
+        _risultatiFile.Clear();
+        _righeErrore.Clear();
+        _totInserite = _totDuplicate = _totErrori = 0;
+        _totImporti = 0;
+
+        var daImportare = _files.ToList();
+        _totaleFile = daImportare.Count;
+
+        foreach (var file in daImportare)
+        {
+            _progressivo++;
+            StateHasChanged();
+            await Task.Yield();
+
+            try
+            {
+                byte[] bytes;
+                await using (var src = file.OpenReadStream(maxAllowedSize: 25 * 1024 * 1024))
+                {
+                    using var ms = new MemoryStream();
+                    await src.CopyToAsync(ms);
+                    bytes = ms.ToArray();
+                }
+
+                RisultatoImportDto? dto;
+                using (var upload = new MemoryStream(bytes, writable: false))
+                {
+                    dto = await Api.ImportaAsync(contoId, formato, upload, file.Name);
+                }
+                bytes = Array.Empty<byte>(); // rilascia il buffer
+
+                if (dto is null)
+                {
+                    _risultatiFile.Add(new RisultatoFile(file.Name, null, null, null, null, null, "Import fallito (conto/IBAN/formato)"));
+                }
+                else
+                {
+                    _risultatiFile.Add(new RisultatoFile(file.Name, dto.TotaleRighe, dto.RigheInserite,
+                        dto.RigheDuplicate, dto.RigheErrore, dto.TotaleImporti, null));
+                    _totInserite  += dto.RigheInserite;
+                    _totDuplicate += dto.RigheDuplicate;
+                    _totErrori    += dto.RigheErrore;
+                    _totImporti   += dto.TotaleImporti;
+                    foreach (var rg in dto.Dettaglio.Where(d => d.Errore is not null))
+                        _righeErrore.Add(new RigaErroreFile(file.Name, rg.Riga, rg.Causale, rg.Errore));
+                    dto = null; // rilascia il DTO (con tutto il dettaglio) il prima possibile
+                }
+            }
+            catch (Exception ex)
+            {
+                // Non far cadere l'intero ciclo: registra l'errore del singolo file e prosegui.
+                CrashLogger.Scrivi("ImportExcel.EsegueImportAsync", ex, $"File: {file.Name}, conto: {contoId}, formato: {formato}");
+                _risultatiFile.Add(new RisultatoFile(file.Name, null, null, null, null, null, "Errore: " + ex.Message));
+            }
+
+            StateHasChanged();
+        }
+
+        _inCorso = false;
+        // Dopo l'import, forza una nuova validazione prima di un eventuale re-import.
+        _validato = false;
+        _validazioneEseguita = false;
+        _anteprime.Clear();
+        _files = null;
+
+        var ok = _risultatiFile.Count(r => r.Errore is null);
+        if (ok == _risultatiFile.Count)
+            Snack.Add($"Import completato: {ok} file, {_totInserite} righe nuove.", Severity.Success);
+        else
+            Snack.Add($"Import terminato: {ok}/{_risultatiFile.Count} file OK. Vedi riepilogo.", Severity.Warning);
+
+        _infoConti = await Api.InfoContiAsync();
+    }
+
+    private static string FormatSize(long n) =>
+        n < 1024 ? $"{n} B" :
+        n < 1024 * 1024 ? $"{n / 1024.0:F1} KB" :
+        $"{n / 1024.0 / 1024.0:F1} MB";
+}

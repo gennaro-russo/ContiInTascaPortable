@@ -1,0 +1,40 @@
+@inject TagApi TagApi
+@inject ISnackbar Snack
+
+@* Aggiunge o toglie uno o più tag a un gruppo di movimenti selezionati. *@
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3">Movimenti selezionati: <b>@MovimentiIDs.Count</b></MudText>
+        <TagSelettore @bind-Selezionati="_tagSel" Label="Tag" ConsentiCreazione="true"
+                      HelperText="Scegli uno o più tag, oppure creane uno nuovo." />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Mud.Cancel())">Annulla</MudButton>
+        <MudButton Color="Color.Error" Variant="Variant.Outlined" OnClick="@(() => EseguiAsync(true))"
+                   Disabled="@(_inCorso || !_tagSel.Any())">Togli</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="@(() => EseguiAsync(false))"
+                   Disabled="@(_inCorso || !_tagSel.Any())">Aggiungi</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Mud { get; set; } = default!;
+    [Parameter] public IReadOnlyList<int> MovimentiIDs { get; set; } = Array.Empty<int>();
+
+    private IEnumerable<int> _tagSel = Array.Empty<int>();
+    private bool _inCorso;
+
+    private async Task EseguiAsync(bool rimuovi)
+    {
+        _inCorso = true;
+        try
+        {
+            var (esito, errore) = await TagApi.AssociaAsync(new AssociaTagMultiplaRequest(_tagSel.ToList(), MovimentiIDs, rimuovi));
+            if (esito is null) { Snack.Add(errore ?? "Operazione non riuscita.", Severity.Error); return; }
+            Snack.Add(rimuovi ? $"Rimosse {esito.Rimossi} associazioni." : $"Aggiunte {esito.Aggiunti} associazioni.", Severity.Success);
+            Mud.Close(DialogResult.Ok(true));
+        }
+        finally { _inCorso = false; }
+    }
+}

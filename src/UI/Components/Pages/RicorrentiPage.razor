@@ -1,0 +1,195 @@
+@page "/analisi/ricorrenti"
+@inject ProiezioniApi Api
+@inject IDialogService Dialog
+@inject ISnackbar Snack
+@inject PrivacyModeService Privacy
+@implements IDisposable
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+    <MudText Typo="Typo.h4">Spese ricorrenti</MudText>
+    <MudSpacer />
+    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.AutoAwesome" OnClick="RilevaAsync" Disabled="_busy">
+        @(_busy ? "Analisi in corso…" : "Rileva dallo storico")
+    </MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => ModificaAsync(null))">
+        Nuova
+    </MudButton>
+</MudStack>
+
+<MudText Typo="Typo.body2" Class="mb-3">
+    Le spese/entrate ricorrenti <b>confermate</b> alimentano le proiezioni a 12 mesi alle loro scadenze; i movimenti che riconoscono
+    (stesso conto e parola chiave) vengono esclusi dalle medie per categoria, così nulla è contato due volte.
+    «Rileva dallo storico» analizza gli ultimi 18 mesi e propone ciò che si ripete con cadenza regolare.
+</MudText>
+
+@if (_proposte.Count > 0)
+{
+    <MudPaper Class="pa-3 mb-4" Elevation="1">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+            <MudText Typo="Typo.h6">Proposte da confermare (@_proposte.Count)</MudText>
+            <MudSpacer />
+            <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => StatoAsync(_selProposte, StatoRicorrente.Ignorata))"
+                       Disabled="@(_selProposte.Count == 0)">Ignora selezionate</MudButton>
+            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                       OnClick="@(() => StatoAsync(_selProposte, StatoRicorrente.Confermata))"
+                       Disabled="@(_selProposte.Count == 0)">Conferma selezionate (@_selProposte.Count)</MudButton>
+        </MudStack>
+        <MudDataGrid T="SpesaRicorrenteDto" Items="_proposte" Dense="true" Hover="true" MultiSelection="true"
+                     @bind-SelectedItems="_selProposte">
+            <Columns>
+                <SelectColumn T="SpesaRicorrenteDto" />
+                @Colonne(true)
+            </Columns>
+        </MudDataGrid>
+    </MudPaper>
+}
+
+<MudPaper Class="pa-3 mb-4" Elevation="1">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+        <MudText Typo="Typo.h6">Confermate (@_confermate.Count)</MudText>
+        <MudSpacer />
+        @if (_confermate.Count > 0)
+        {
+            var uscite = _confermate.Where(r => r.ImportoMensile < 0).Sum(r => r.ImportoMensile);
+            var entrate = _confermate.Where(r => r.ImportoMensile > 0).Sum(r => r.ImportoMensile);
+            <MudText Typo="Typo.body2">
+                Impatto medio mensile: <span style="color:var(--mud-palette-success)">+@Privacy.MascheraImporto(entrate)</span>
+                · <span style="color:var(--mud-palette-error)">@Privacy.MascheraImporto(uscite)</span>
+            </MudText>
+        }
+    </MudStack>
+    <MudDataGrid T="SpesaRicorrenteDto" Items="_confermate" Dense="true" Hover="true" Loading="_loading">
+        <Columns>@Colonne(false)</Columns>
+        <NoRecordsContent><MudText>Nessuna ricorrente confermata. Usa «Rileva dallo storico» o «Nuova».</MudText></NoRecordsContent>
+    </MudDataGrid>
+</MudPaper>
+
+@if (_ignorate.Count > 0)
+{
+    <MudExpansionPanels Elevation="0">
+        <MudExpansionPanel Text="@($"Ignorate ({_ignorate.Count})")">
+            <MudDataGrid T="SpesaRicorrenteDto" Items="_ignorate" Dense="true" Hover="true">
+                <Columns>@Colonne(false)</Columns>
+            </MudDataGrid>
+        </MudExpansionPanel>
+    </MudExpansionPanels>
+}
+
+@code {
+    private List<SpesaRicorrenteDto> _tutte = new();
+    private List<SpesaRicorrenteDto> _proposte = new(), _confermate = new(), _ignorate = new();
+    private HashSet<SpesaRicorrenteDto> _selProposte = new();
+    private bool _loading, _busy;
+
+    private static string Frequenza(byte f) => f switch
+    {
+        1 => "Mensile", 2 => "Bimestrale", 3 => "Trimestrale", 6 => "Semestrale", 12 => "Annuale", _ => $"{f} mesi"
+    };
+
+    private RenderFragment Colonne(bool proposta) => __builder =>
+    {
+        <PropertyColumn T="SpesaRicorrenteDto" TProperty="string" Property="x => x.Descrizione" Title="Descrizione" />
+        <PropertyColumn T="SpesaRicorrenteDto" TProperty="string" Property="x => x.Conto" Title="Conto" />
+        <TemplateColumn T="SpesaRicorrenteDto" Title="Categoria"><CellTemplate>@(context.Item.Categoria ?? "—")</CellTemplate></TemplateColumn>
+        <TemplateColumn T="SpesaRicorrenteDto" Title="Importo" CellClass="text-right" HeaderClass="text-right">
+            <CellTemplate>
+                <span style="@(context.Item.ImportoPrevisto < 0 ? "color:var(--mud-palette-error)" : "color:var(--mud-palette-success)")">
+                    @Privacy.MascheraImporto(context.Item.ImportoPrevisto)
+                </span>
+            </CellTemplate>
+        </TemplateColumn>
+        <TemplateColumn T="SpesaRicorrenteDto" Title="Frequenza">
+            <CellTemplate>@Frequenza(context.Item.Frequenza)@(context.Item.GiornoMese is { } g ? $" (giorno {g})" : "")</CellTemplate>
+        </TemplateColumn>
+        <TemplateColumn T="SpesaRicorrenteDto" Title="Occorrenze">
+            <CellTemplate>
+                @context.Item.Occorrenze@(context.Item.UltimaOccorrenza is { } u ? $" · ultima {u:dd/MM/yyyy}" : "")
+            </CellTemplate>
+        </TemplateColumn>
+        <TemplateColumn T="SpesaRicorrenteDto" Title="Prossima">
+            <CellTemplate>@(context.Item.ProssimaScadenza?.ToString("dd/MM/yyyy") ?? "—")</CellTemplate>
+        </TemplateColumn>
+        <TemplateColumn T="SpesaRicorrenteDto" CellClass="d-flex justify-end">
+            <CellTemplate>
+                @if (proposta)
+                {
+                    <MudTooltip Text="Conferma"><MudIconButton Icon="@Icons.Material.Filled.Check" Color="Color.Success" Size="Size.Small"
+                        OnClick="@(() => StatoAsync(new[] { context.Item }, StatoRicorrente.Confermata))" /></MudTooltip>
+                    <MudTooltip Text="Ignora"><MudIconButton Icon="@Icons.Material.Filled.Block" Size="Size.Small"
+                        OnClick="@(() => StatoAsync(new[] { context.Item }, StatoRicorrente.Ignorata))" /></MudTooltip>
+                }
+                else if (context.Item.Stato == StatoRicorrente.Ignorata)
+                {
+                    <MudTooltip Text="Ripristina come proposta"><MudIconButton Icon="@Icons.Material.Filled.Undo" Size="Size.Small"
+                        OnClick="@(() => StatoAsync(new[] { context.Item }, StatoRicorrente.Proposta))" /></MudTooltip>
+                }
+                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" OnClick="@(() => ModificaAsync(context.Item))" />
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(() => EliminaAsync(context.Item))" />
+            </CellTemplate>
+        </TemplateColumn>
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Privacy.OnChanged += OnPrivacy;
+        await CaricaAsync();
+    }
+
+    private void OnPrivacy() => InvokeAsync(StateHasChanged);
+
+    private async Task CaricaAsync()
+    {
+        _loading = true;
+        try
+        {
+            _tutte = (await Api.RicorrentiAsync()).ToList();
+            _proposte = _tutte.Where(r => r.Stato == StatoRicorrente.Proposta).OrderBy(r => r.ImportoMensile).ToList();
+            _confermate = _tutte.Where(r => r.Stato == StatoRicorrente.Confermata).OrderBy(r => r.ImportoMensile).ToList();
+            _ignorate = _tutte.Where(r => r.Stato == StatoRicorrente.Ignorata).ToList();
+            _selProposte = new();
+        }
+        finally { _loading = false; }
+    }
+
+    private async Task RilevaAsync()
+    {
+        _busy = true;
+        try
+        {
+            var (esito, errore) = await Api.RilevaAsync();
+            if (esito is null) { Snack.Add(errore ?? "Rilevamento non riuscito.", Severity.Error); return; }
+            Snack.Add($"Rilevamento completato: {esito.Nuove} nuove proposte, {esito.Aggiornate} aggiornate, {esito.Rimosse} non più valide rimosse.",
+                Severity.Success);
+            await CaricaAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task StatoAsync(IEnumerable<SpesaRicorrenteDto> righe, StatoRicorrente stato)
+    {
+        var ids = righe.Select(r => r.SpesaRicorrenteID).ToList();
+        if (ids.Count == 0) return;
+        var n = await Api.CambiaStatoAsync(ids, stato);
+        Snack.Add($"{n} ricorrenti aggiornate.", Severity.Success);
+        await CaricaAsync();
+    }
+
+    private async Task ModificaAsync(SpesaRicorrenteDto? r)
+    {
+        var d = await Dialog.ShowAsync<RicorrenteDialog>(r is null ? "Nuova spesa ricorrente" : "Modifica spesa ricorrente",
+            new DialogParameters { [nameof(RicorrenteDialog.Ricorrente)] = r },
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true });
+        if ((await d.Result) is { Canceled: false }) await CaricaAsync();
+    }
+
+    private async Task EliminaAsync(SpesaRicorrenteDto r)
+    {
+        var ok = await Dialog.ShowMessageBox("Elimina", $"Eliminare «{r.Descrizione}»? Se è una proposta potrà essere riproposta dal prossimo rilevamento: per scartarla in modo permanente usa «Ignora».",
+            yesText: "Elimina", cancelText: "Annulla");
+        if (ok != true) return;
+        if (await Api.EliminaRicorrenteAsync(r.SpesaRicorrenteID)) { Snack.Add("Eliminata.", Severity.Success); await CaricaAsync(); }
+        else Snack.Add("Operazione non riuscita.", Severity.Error);
+    }
+
+    public void Dispose() => Privacy.OnChanged -= OnPrivacy;
+}

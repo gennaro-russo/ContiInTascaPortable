@@ -1,0 +1,73 @@
+@inject TagApi TagApi
+@inject ISnackbar Snack
+
+<MudDialog>
+    <DialogContent>
+        <MudTextField @bind-Value="_nome" Label="Nome tag" Variant="Variant.Outlined" Margin="Margin.Dense"
+                      MaxLength="50" Required="true" AutoFocus="true" Placeholder="Es. Vacanze 2026" />
+
+        <MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">Colore</MudText>
+        <div class="d-flex flex-wrap align-center" style="gap:6px">
+            @foreach (var c in Palette)
+            {
+                var sel = string.Equals(c, _colore, StringComparison.OrdinalIgnoreCase);
+                <div @onclick="@(() => _colore = c)" title="@c"
+                     style="@($"width:26px;height:26px;border-radius:50%;cursor:pointer;background:{c};" +
+                              (sel ? "outline:3px solid var(--mud-palette-text-primary);outline-offset:2px" : ""))"></div>
+            }
+            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => _colore = null)">Nessuno</MudButton>
+        </div>
+        <div class="mt-2">Anteprima: <TagChips Tags="@(new[] { new TagBreveDto(0, string.IsNullOrWhiteSpace(_nome) ? "tag" : _nome!, _colore, _visibilita) })" /></div>
+
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Mud.Cancel())">Annulla</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SalvaAsync"
+                   Disabled="@(_inCorso || string.IsNullOrWhiteSpace(_nome))">Salva</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Mud { get; set; } = default!;
+    [Parameter] public TagDto? Tag { get; set; }
+    [Parameter] public bool PuoGestireGlobali { get; set; }
+
+    public static readonly string[] Palette =
+    {
+        "#E53935", "#D81B60", "#8E24AA", "#5E35B1", "#3949AB", "#1E88E5",
+        "#00ACC1", "#00897B", "#43A047", "#7CB342", "#FDD835", "#FB8C00",
+        "#6D4C41", "#546E7A"
+    };
+
+    private string? _nome;
+    private string? _colore;
+    private VisibilitaTag _visibilita = VisibilitaTag.Globale;
+    private bool _inCorso;
+
+    protected override void OnInitialized()
+    {
+        if (Tag is not null)
+        {
+            _nome = Tag.Tag;
+            _colore = Tag.Colore;
+            _visibilita = Tag.Visibilita;
+        }
+        else
+        {
+            _colore = Palette[Random.Shared.Next(Palette.Length)];
+        }
+    }
+
+    private async Task SalvaAsync()
+    {
+        _inCorso = true;
+        try
+        {
+            var (id, errore) = await TagApi.SalvaAsync(new SalvaTagRequest(Tag?.TagID, _nome!.Trim(), _colore, _visibilita));
+            if (id is null) { Snack.Add(errore ?? "Salvataggio non riuscito.", Severity.Error); return; }
+            Snack.Add("Tag salvato.", Severity.Success);
+            Mud.Close(DialogResult.Ok(id.Value));
+        }
+        finally { _inCorso = false; }
+    }
+}

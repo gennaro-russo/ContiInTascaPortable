@@ -1,0 +1,66 @@
+@inject GestoreFile Gestore
+@inject CustodeArchivio Custode
+@inject PostaInArrivo Posta
+
+<MudText Typo="Typo.h4" Class="mt-4 mb-2">ContiInTasca</MudText>
+
+@if (Custode.Stato == StatoArchivio.Illeggibile)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">
+        L'archivio di questo telefono non si può aprire: la chiave che lo protegge non è più disponibile o il file è rovinato.
+        Se hai un backup, ripristinalo qui sotto. Il file illeggibile viene conservato.
+    </MudAlert>
+}
+else
+{
+    <MudText Class="mb-4">I dati restano su questo telefono, in un file cifrato. Da dove vuoi partire?</MudText>
+}
+
+<MudPaper Class="pa-4 mb-3">
+    <MudText Typo="Typo.h6">Ho i dati nell'app con il server</MudText>
+    <MudText Typo="Typo.body2" Class="mb-3">Sul PC esegui «Esporta-DatiServer.ps1», copia il file .json sul telefono e aprilo qui.</MudText>
+    <MudFileUpload T="IBrowserFile" FilesChanged="ServerAsync" Disabled="_inCorso">
+        <ActivatorContent><MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_inCorso" StartIcon="@Icons.Material.Outlined.Computer">Apri il file del PC</MudButton></ActivatorContent>
+    </MudFileUpload>
+</MudPaper>
+
+<MudPaper Class="pa-4 mb-3">
+    <MudText Typo="Typo.h6">Ho un file .cit</MudText>
+    <MudText Typo="Typo.body2" Class="mb-3">Per ripristinare un backup o per entrare nell'archivio di famiglia con il file ricevuto dall'altro telefono.</MudText>
+    <SceltaFileCit Etichetta="Scegli il file .cit" Azione="Apri l'archivio" Conferma="RipristinaAsync" />
+</MudPaper>
+
+<MudPaper Class="pa-4 mb-3">
+    <MudText Typo="Typo.h6">Parto da zero</MudText>
+    <MudText Typo="Typo.body2" Class="mb-3">Archivio vuoto con le categorie già pronte. Poi aggiungi i conti e importi gli Excel della banca.</MudText>
+    @if (_confermaNuovo)
+    {
+        <MudText Typo="Typo.body2" Class="mb-2"><b>Ne creo uno nuovo?</b> Non potrai unirlo a un archivio che esiste già su un altro telefono.</MudText>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="NuovoAsync" Disabled="_inCorso">Sì, crea l'archivio</MudButton>
+    }
+    else
+    {
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="@(() => _confermaNuovo = true)" StartIcon="@Icons.Material.Outlined.Add" Disabled="_inCorso">Crea un archivio nuovo</MudButton>
+    }
+</MudPaper>
+
+@if (_inCorso) { <MudProgressLinear Indeterminate="true" /> }
+@if (_errore is not null) { <MudAlert Severity="Severity.Error">@_errore</MudAlert> }
+
+@code {
+    private bool _inCorso, _confermaNuovo;
+    private string? _errore;
+
+    private Task ServerAsync(IBrowserFile? f) => f is null ? Task.CompletedTask : ProvaAsync(async () => await Gestore.ImportaServerAsync(await SceltaFileCit.LeggiAsync(f)));
+    private Task NuovoAsync() => ProvaAsync(Gestore.NuovoAsync);
+    private Task RipristinaAsync((byte[] File, string Password) x) => ProvaAsync(() => Gestore.RipristinaAsync(x.File, x.Password));
+
+    private async Task ProvaAsync(Func<Task> op)
+    {
+        _inCorso = true; _errore = null; StateHasChanged();
+        try { await op(); }
+        catch (InvalidOperationException ex) { _errore = ex.Message; }
+        catch (Exception ex) { CrashLogger.Scrivi("Benvenuto", ex); _errore = "Operazione non riuscita. Il file potrebbe essere rovinato."; }
+        finally { _inCorso = false; }
+    }
+}

@@ -1,0 +1,103 @@
+@page "/conti"
+@inject ContiApi Api
+@inject BancheApi BancheApi
+@inject TipologieContiApi TipApi
+@inject ISnackbar Snack
+@inject IDialogService Dialog
+@inject PrivacyModeService Privacy
+@implements IDisposable
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+    <MudText Typo="Typo.h4">Conti</MudText>
+    <MudSpacer />
+    <MudTextField @bind-Value="ricerca" Label="Cerca (tipologia/conto/banca)" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:320px"
+                  Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Search"
+                  Immediate="true" OnDebounceIntervalElapsed="CaricaAsync" DebounceInterval="300" />
+    <MudSwitch @bind-Value="includiChiusi" Color="Color.Primary" Label="Chiusi" />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="ApriNuovoAsync">Nuovo</MudButton>
+</MudStack>
+
+<MudDataGrid T="ContoDto" Items="_items" Hover="true" Dense="true" Loading="@_loading">
+    <Columns>
+        <PropertyColumn Property="x => x.Conto" Title="Conto" />
+        <PropertyColumn Property="x => x.ContoTipologia" Title="Tipologia" />
+        <PropertyColumn Property="x => x.Banca" Title="Banca" />
+        <TemplateColumn Title="IBAN">
+            <CellTemplate>
+                @Privacy.MascheraIban(context.Item.IBAN)
+            </CellTemplate>
+        </TemplateColumn>
+        <PropertyColumn Property="x => x.DataFine" Title="Data chiusura" Format="dd/MM/yyyy" />
+        <TemplateColumn CellClass="d-flex justify-end">
+            <CellTemplate>
+                <MudIconButton Icon="@Icons.Material.Filled.AccountBalanceWallet" Color="Color.Default" Size="Size.Small"
+                               Title="Saldi" OnClick="@(() => ApriSaldiAsync(context.Item))" />
+                <MudIconButton Icon="@Icons.Material.Filled.Edit" Color="Color.Primary" Size="Size.Small"
+                               OnClick="@(() => ModificaAsync(context.Item))" Disabled="@(context.Item.DataFine != null)" />
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small"
+                               OnClick="@(() => ChiudiAsync(context.Item))" Disabled="@(context.Item.DataFine != null)" />
+            </CellTemplate>
+        </TemplateColumn>
+    </Columns>
+    <NoRecordsContent><MudText>Nessun conto trovato.</MudText></NoRecordsContent>
+</MudDataGrid>
+
+@code {
+    private List<ContoDto> _items = new();
+    private string? ricerca;
+    private bool includiChiusi;
+    private bool _loading;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Privacy.OnChanged += AggiornaSta;
+        await CaricaAsync();
+    }
+
+    private void AggiornaSta() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Privacy.OnChanged -= AggiornaSta;
+
+    private async Task CaricaAsync()
+    {
+        _loading = true;
+        try { _items = (await Api.ListaAsync(ricerca, includiChiusi)).ToList(); }
+        finally { _loading = false; }
+    }
+
+    private async Task ApriNuovoAsync()
+    {
+        var dialog = await Dialog.ShowAsync<NuovoContoDialog>("Nuovo conto", new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Small, FullWidth = true });
+        var r = await dialog.Result;
+        if (r is { Canceled: false }) await CaricaAsync();
+    }
+
+    private async Task ModificaAsync(ContoDto c)
+    {
+        var p = new DialogParameters { [nameof(NuovoContoDialog.ContoDaModificare)] = c };
+        var dialog = await Dialog.ShowAsync<NuovoContoDialog>("Modifica conto", p,
+            new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Small, FullWidth = true });
+        var r = await dialog.Result;
+        if (r is { Canceled: false }) await CaricaAsync();
+    }
+
+    private async Task ApriSaldiAsync(ContoDto c)
+    {
+        var p = new DialogParameters
+        {
+            [nameof(SaldiDialog.ContoID)] = c.ContoID,
+            [nameof(SaldiDialog.Conto)]   = c.Conto
+        };
+        await Dialog.ShowAsync<SaldiDialog>("Saldi conto", p,
+            new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Medium, FullWidth = true });
+    }
+
+    private async Task ChiudiAsync(ContoDto c)
+    {
+        var ok = await Dialog.ShowMessageBox("Chiusura conto", $"Confermi la chiusura logica del conto '{c.Conto}'?", yesText: "Chiudi", cancelText: "Annulla");
+        if (ok != true) return;
+        var resp = await Api.ChiudiAsync(c.ContoID);
+        if (resp.IsSuccessStatusCode) { Snack.Add("Conto chiuso.", Severity.Success); await CaricaAsync(); }
+        else Snack.Add("Operazione non riuscita.", Severity.Error);
+    }
+}

@@ -1,0 +1,58 @@
+@page "/tipologie-conti"
+@inject TipologieContiApi Api
+@inject ISnackbar Snack
+@inject IDialogService Dialog
+
+
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+    <MudText Typo="Typo.h4">Tipologie Conti</MudText>
+    <MudSpacer />
+    <MudTextField @bind-Value="ricerca" Label="Cerca" Variant="Variant.Outlined" Margin="Margin.Dense"
+                  Style="max-width:240px" Immediate="true" OnDebounceIntervalElapsed="CaricaAsync" DebounceInterval="300" />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="NuovaAsync">Nuova</MudButton>
+</MudStack>
+
+<MudDataGrid T="ContoTipologiaDto" Items="_items" Hover="true" Dense="true" Loading="@_loading">
+    <Columns>
+        <PropertyColumn Property="x => x.ContoTipologia" Title="Tipologia" />
+        <TemplateColumn Title="Bancario"><CellTemplate>@(context.Item.IsContoBancario ? "Sì" : "No")</CellTemplate></TemplateColumn>
+        <PropertyColumn Property="x => x.TipoContoBancario" Title="Tipo banc." />
+        <PropertyColumn Property="x => x.DataFine" Title="Fine" Format="dd/MM/yyyy" />
+        <TemplateColumn CellClass="d-flex justify-end">
+            <CellTemplate>
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small"
+                               OnClick="@(() => DisattivaAsync(context.Item))" Disabled="@(context.Item.DataFine != null)" />
+            </CellTemplate>
+        </TemplateColumn>
+    </Columns>
+</MudDataGrid>
+
+@code {
+    private List<ContoTipologiaDto> _items = new();
+    private string? ricerca;
+    private bool _loading;
+
+    protected override async Task OnInitializedAsync() => await CaricaAsync();
+    private async Task CaricaAsync()
+    {
+        _loading = true;
+        try { _items = (await Api.ListaAsync(ricerca)).ToList(); }
+        finally { _loading = false; }
+    }
+    private async Task NuovaAsync()
+    {
+        var d = await Dialog.ShowAsync<NuovaTipologiaContoDialog>("Nuova tipologia conto",
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if ((await d.Result) is { Canceled: false }) await CaricaAsync();
+    }
+
+    private async Task DisattivaAsync(ContoTipologiaDto t)
+    {
+        var ok = await Dialog.ShowMessageBox("Disattivazione", $"Disattivare '{t.ContoTipologia}'?", yesText: "Disattiva", cancelText: "Annulla");
+        if (ok != true) return;
+        var r = await Api.DisattivaAsync(t.ContoTipologiaID);
+        if (r.IsSuccessStatusCode) { Snack.Add("Disattivata.", Severity.Success); await CaricaAsync(); }
+        else { Snack.Add(await r.Content.ReadAsStringAsync(), Severity.Warning); }
+    }
+}

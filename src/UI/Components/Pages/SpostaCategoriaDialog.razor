@@ -1,0 +1,65 @@
+@inject CategorieApi Api
+@inject ISnackbar Snack
+
+@*
+    Sposta una categoria sotto un altro padre (o vuoto = la rende categoria radice).
+    Il server valida i cicli (non si può spostare sotto un proprio discendente).
+*@
+
+<MudDialog>
+    <DialogContent>
+        <MudText Class="mb-2">
+            Sposta <b>@Categoria.Categoria</b> sotto un'altra categoria (lascia vuoto per renderla categoria radice).
+        </MudText>
+        <MudAutocomplete T="CategoriaDto" @bind-Value="_nuovoPadre" SearchFunc="Cerca"
+                         ToStringFunc="@(c => c?.PercorsoGerarchico ?? string.Empty)"
+                         Label="Nuovo padre" Variant="Variant.Outlined" Margin="Margin.Dense"
+                         Clearable="true" ResetValueOnEmptyText="true" CoerceText="true"
+                         Placeholder="Cerca categoria… (vuoto = radice)" />
+        @if (errore is not null) { <MudAlert Severity="Severity.Error" Class="mt-2">@errore</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Mud.Cancel())">Annulla</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SalvaAsync" Disabled="_inCorso">Sposta</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Mud { get; set; } = default!;
+
+    [Parameter] public CategoriaDto Categoria { get; set; } = default!;
+    [Parameter] public IReadOnlyList<CategoriaDto> Tutte { get; set; } = Array.Empty<CategoriaDto>();
+
+    private CategoriaDto? _nuovoPadre;
+    private bool _inCorso;
+    private string? errore;
+
+    protected override void OnInitialized()
+    {
+        if (Categoria.CategoriaPadreID is int pid)
+            _nuovoPadre = Tutte.FirstOrDefault(c => c.CategoriaID == pid);
+    }
+
+    private Task<IEnumerable<CategoriaDto>> Cerca(string? v, CancellationToken _)
+    {
+        // Esclude se stessa (non può essere padre di sé). I discendenti li blocca il server.
+        var pool = Tutte.Where(c => c.CategoriaID != Categoria.CategoriaID);
+        if (!string.IsNullOrWhiteSpace(v))
+            pool = pool.Where(c => c.PercorsoGerarchico.Contains(v, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(pool.Take(50));
+    }
+
+    private async Task SalvaAsync()
+    {
+        errore = null;
+        _inCorso = true;
+        try
+        {
+            // Solo cambio padre: la descrizione resta INVARIATA (Categoria = null).
+            var r = await Api.ModificaAsync(new ModificaCategoriaRequest(Categoria.CategoriaID, null, _nuovoPadre?.CategoriaID, CambiaPadre: true));
+            if (r.IsSuccessStatusCode) { Snack.Add("Categoria spostata.", Severity.Success); Mud.Close(DialogResult.Ok(true)); }
+            else { errore = await r.Content.ReadAsStringAsync(); }
+        }
+        finally { _inCorso = false; }
+    }
+}

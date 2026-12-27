@@ -1,0 +1,45 @@
+@inject TipologieContiApi Api
+@inject ISnackbar Snack
+
+<MudDialog>
+    <DialogContent>
+        <MudTextField @bind-Value="descrizione" Label="Tipologia conto" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        <MudRadioGroup T="bool" @bind-Value="isBancario" Class="mt-3">
+            <MudRadio T="bool" Value="false">Conto NON bancario</MudRadio>
+            <MudRadio T="bool" Value="true">Conto bancario</MudRadio>
+        </MudRadioGroup>
+        <MudDatePicker @bind-Date="dataInizio" Label="Data inizio validità" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+        @if (!string.IsNullOrEmpty(errore)) { <MudAlert Severity="Severity.Error" Class="mt-2">@errore</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Mud.Cancel())">Annulla</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SalvaAsync" Disabled="@_inCorso">
+            @(_inCorso ? "Salva..." : "Salva")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Mud { get; set; } = default!;
+    private string descrizione = "";
+    private bool isBancario;
+    private DateTime? dataInizio = DateTime.Today;
+    private string? errore;
+    private bool _inCorso;
+
+    private async Task SalvaAsync()
+    {
+        errore = null;
+        if (string.IsNullOrWhiteSpace(descrizione) || dataInizio is null)
+        { errore = "Compila descrizione e data inizio."; return; }
+        _inCorso = true;
+        try
+        {
+            var id = await Api.CreaAsync(new CreaTipologiaContoRequest(descrizione.Trim(), isBancario, isBancario ? (byte)1 : null, dataInizio.Value));
+            if (id is null) { errore = "Creazione fallita."; return; }
+            Snack.Add("Tipologia creata.", Severity.Success);
+            Mud.Close(DialogResult.Ok(id.Value));
+        }
+        finally { _inCorso = false; }
+    }
+}

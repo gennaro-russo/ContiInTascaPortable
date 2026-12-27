@@ -1,0 +1,117 @@
+@page "/categorie/regole"
+@inject RegoleApi Api
+@inject ContiApi ContiApi
+@inject CategorieApi CatApi
+@inject IDialogService Dialog
+@inject ISnackbar Snack
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+    <MudText Typo="Typo.h4">Regole categorizzazione</MudText>
+    <MudSpacer />
+    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="ApplicaAsync" Disabled="_busy">Applica regole ora</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => ModificaAsync(null))">Nuova regola</MudButton>
+</MudStack>
+
+<MudText Typo="Typo.body2" Class="mb-3">
+    Regole speciali per categorizzare automaticamente i movimenti (es. bonifici/giroconti fra conti propri).
+    Si applicano durante l'import e con il pulsante "Applica regole ora": la categoria va ai movimenti senza categoria,
+    gli eventuali tag a tutti i movimenti che soddisfano la regola.
+</MudText>
+
+<MudDataGrid T="RegolaCategorizzazioneDto" Items="_regole" Dense="true" Hover="true" Loading="_loading">
+    <Columns>
+        <PropertyColumn Property="x => x.Priorita" Title="Pri." />
+        <PropertyColumn Property="x => x.Descrizione" Title="Descrizione" />
+        <PropertyColumn Property="x => x.ContoPartenza" Title="Da conto" />
+        <TemplateColumn Title="Direzione"><CellTemplate>@Direzione(context.Item.Direzione)</CellTemplate></TemplateColumn>
+        <TemplateColumn Title="Verso"><CellTemplate>@(context.Item.ContoArrivo ?? context.Item.IbanArrivo ?? "—")</CellTemplate></TemplateColumn>
+        <PropertyColumn Property="x => x.NoteLike" Title="Note contiene" />
+        <TemplateColumn Title="Categoria"><CellTemplate>@(context.Item.Categoria ?? "—")</CellTemplate></TemplateColumn>
+        <TemplateColumn Title="Tag"><CellTemplate><TagChips Tags="context.Item.Tags" /></CellTemplate></TemplateColumn>
+        <TemplateColumn Title="Attiva"><CellTemplate>@(context.Item.Attivo ? "Sì" : "No")</CellTemplate></TemplateColumn>
+        <TemplateColumn CellClass="d-flex justify-end">
+            <CellTemplate>
+                <MudTooltip Text="Anteprima movimenti">
+                    <MudIconButton Icon="@Icons.Material.Filled.Visibility" Size="Size.Small" OnClick="@(() => AnteprimaAsync(context.Item))" />
+                </MudTooltip>
+                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" OnClick="@(() => ModificaAsync(context.Item))" />
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(() => EliminaAsync(context.Item))" />
+            </CellTemplate>
+        </TemplateColumn>
+    </Columns>
+    <NoRecordsContent><MudText>Nessuna regola. Creane una con "Nuova regola".</MudText></NoRecordsContent>
+</MudDataGrid>
+
+@code {
+    private List<RegolaCategorizzazioneDto> _regole = new();
+    private IReadOnlyList<ContoDto> _conti = Array.Empty<ContoDto>();
+    private IReadOnlyList<CategoriaDto> _categorie = Array.Empty<CategoriaDto>();
+    private bool _loading, _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _conti = await ContiApi.ListaAsync(null, false);
+        _categorie = await CatApi.ListaAsync(null, false);
+        await CaricaAsync();
+    }
+
+    private async Task CaricaAsync()
+    {
+        _loading = true;
+        try { _regole = (await Api.ListaAsync()).ToList(); }
+        finally { _loading = false; }
+    }
+
+    private static string Direzione(DirezioneRegola d) => d switch
+    {
+        DirezioneRegola.Entrata => "Entrata",
+        DirezioneRegola.Uscita => "Uscita",
+        _ => "Qualsiasi"
+    };
+
+    private async Task ModificaAsync(RegolaCategorizzazioneDto? r)
+    {
+        var p = new DialogParameters
+        {
+            [nameof(RegolaDialog.Regola)] = r,
+            [nameof(RegolaDialog.Conti)] = _conti,
+            [nameof(RegolaDialog.Categorie)] = _categorie
+        };
+        var d = await Dialog.ShowAsync<RegolaDialog>(r is null ? "Nuova regola" : "Modifica regola", p,
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true });
+        if ((await d.Result) is { Canceled: false }) await CaricaAsync();
+    }
+
+    private async Task EliminaAsync(RegolaCategorizzazioneDto r)
+    {
+        var ok = await Dialog.ShowMessageBox("Elimina", $"Eliminare la regola «{r.Descrizione ?? r.Categoria ?? "solo tag"}»?",
+            yesText: "Elimina", cancelText: "Annulla");
+        if (ok != true) return;
+        var resp = await Api.EliminaAsync(r.RegolaID);
+        if (resp.IsSuccessStatusCode) { Snack.Add("Regola eliminata.", Severity.Success); await CaricaAsync(); }
+        else Snack.Add("Operazione non riuscita.", Severity.Error);
+    }
+
+    private async Task AnteprimaAsync(RegolaCategorizzazioneDto r)
+    {
+        var p = new DialogParameters
+        {
+            [nameof(AnteprimaRegolaDialog.RegolaID)] = r.RegolaID,
+            [nameof(AnteprimaRegolaDialog.Categoria)] = r.Categoria ?? ("Tag: " + string.Join(", ", (r.Tags ?? Array.Empty<TagBreveDto>()).Select(t => t.Tag))),
+            [nameof(AnteprimaRegolaDialog.Descrizione)] = r.Descrizione
+        };
+        await Dialog.ShowAsync<AnteprimaRegolaDialog>($"Anteprima — {r.Categoria ?? r.Descrizione ?? "regola solo tag"}", p,
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseOnEscapeKey = true });
+    }
+
+    private async Task ApplicaAsync()
+    {
+        _busy = true;
+        try
+        {
+            var n = await Api.ApplicaAsync();
+            Snack.Add($"Regole applicate: {n} movimenti aggiornati (categoria e/o tag).", Severity.Success);
+        }
+        finally { _busy = false; }
+    }
+}

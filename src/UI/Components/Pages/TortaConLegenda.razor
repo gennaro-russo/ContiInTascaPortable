@@ -1,0 +1,90 @@
+@inject PrivacyModeService Privacy
+
+@*
+    Grafico a torta (SVG generato come stringa per evitare i conflitti del tag <text> di Razor)
+    con tooltip nativo <title> per fetta (hover → "Categoria — importo (percentuale)") e legenda.
+*@
+
+@((MarkupString)Svg())
+
+<div class="mt-2">
+    @{ var tot = Dati.Sum(d => d.Importo); }
+    @for (int i = 0; i < Dati.Count; i++)
+    {
+        var d = Dati[i];
+        var col = Palette.Length > 0 ? Palette[i % Palette.Length] : "#888";
+        var pct = tot == 0 ? 0 : (double)d.Importo / (double)tot * 100;
+        <div class="d-flex align-center" style="gap:6px" title="@d.Categoria">
+            <span style="width:12px;height:12px;border-radius:2px;background:@col;display:inline-block;flex:0 0 auto"></span>
+            <span style="flex:1 1 auto">@d.Categoria</span>
+            <span style="color:var(--mud-palette-text-secondary)">@Privacy.MascheraImporto(d.Importo) · @pct.ToString("0.#")%</span>
+        </div>
+    }
+    <div class="d-flex align-center mt-1 pt-1" style="gap:6px; border-top:1px solid var(--mud-palette-lines-default)">
+        <span style="flex:1 1 auto"><b>Totale</b></span>
+        <span><b>@Privacy.MascheraImporto(tot)</b></span>
+    </div>
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<(string Categoria, decimal Importo)> Dati { get; set; } = Array.Empty<(string, decimal)>();
+    [Parameter] public string[] Palette { get; set; } = Array.Empty<string>();
+
+    private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
+    private string Svg()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append("<svg viewBox=\"0 0 220 240\" width=\"100%\" height=\"260\" xmlns=\"http://www.w3.org/2000/svg\">");
+
+        var tot = Dati.Sum(d => d.Importo);
+        const double cx = 110, cy = 110, r = 100;
+
+        if (tot <= 0)
+        {
+            sb.Append("<circle cx=\"110\" cy=\"110\" r=\"100\" fill=\"var(--mud-palette-lines-default)\"></circle>");
+        }
+        else
+        {
+            double ang = -Math.PI / 2;
+            for (int i = 0; i < Dati.Count; i++)
+            {
+                var d = Dati[i];
+                var frac = (double)d.Importo / (double)tot;
+                var a0 = ang;
+                var a1 = ang + frac * 2 * Math.PI;
+                ang = a1;
+                var col = Palette.Length > 0 ? Palette[i % Palette.Length] : "#888";
+                var pct = frac * 100;
+                var titolo = System.Net.WebUtility.HtmlEncode(
+                    $"{d.Categoria} — {Privacy.MascheraImporto(d.Importo)} ({pct.ToString("0.#", Inv)}%)");
+
+                if (frac >= 0.9999)
+                {
+                    sb.Append($"<circle cx=\"110\" cy=\"110\" r=\"100\" fill=\"{col}\"><title>{titolo}</title></circle>");
+                }
+                else
+                {
+                    var x0 = (cx + r * Math.Cos(a0)).ToString("0.##", Inv);
+                    var y0 = (cy + r * Math.Sin(a0)).ToString("0.##", Inv);
+                    var x1 = (cx + r * Math.Cos(a1)).ToString("0.##", Inv);
+                    var y1 = (cy + r * Math.Sin(a1)).ToString("0.##", Inv);
+                    var large = (a1 - a0) > Math.PI ? 1 : 0;
+                    var rr = r.ToString("0.##", Inv);
+                    sb.Append($"<path d=\"M{cx.ToString("0.##", Inv)},{cy.ToString("0.##", Inv)} L{x0},{y0} A{rr},{rr} 0 {large} 1 {x1},{y1} Z\" fill=\"{col}\" stroke=\"var(--mud-palette-surface)\" stroke-width=\"1\"><title>{titolo}</title></path>");
+
+                    if (pct >= 6)
+                    {
+                        var mid = (a0 + a1) / 2;
+                        var lx = (cx + r * 0.6 * Math.Cos(mid)).ToString("0.##", Inv);
+                        var ly = (cy + r * 0.6 * Math.Sin(mid)).ToString("0.##", Inv);
+                        sb.Append($"<text x=\"{lx}\" y=\"{ly}\" text-anchor=\"middle\" dominant-baseline=\"central\" font-size=\"11\" fill=\"#ffffff\">{pct.ToString("0", Inv)}%</text>");
+                    }
+                }
+            }
+        }
+
+        sb.Append("</svg>");
+        return sb.ToString();
+    }
+}

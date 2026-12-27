@@ -1,0 +1,365 @@
+@page "/movimenti"
+@inject MovimentiApi Api
+@inject ContiApi ContiApi
+@inject CategorieApi CatApi
+@inject IPiattaforma Piattaforma
+@inject ISnackbar Snack
+@inject IDialogService Dialog
+@inject PrivacyModeService Privacy
+@inject NavigationManager Nav
+@inject StatoRicercheService Stato
+@implements IDisposable
+
+<div class="d-flex align-center mb-2" style="gap:4px">
+    <MudText Typo="Typo.h4" Style="flex:1">Movimenti</MudText>
+    <MudIconButton Icon="@Icons.Material.Outlined.Tune" aria-label="Filtri" Color="@(_filtriAvanzatiAperti ? Color.Primary : Color.Default)" OnClick="@(() => _filtriAvanzatiAperti = !_filtriAvanzatiAperti)" />
+    <MudMenu Icon="@Icons.Material.Outlined.MoreVert" AriaLabel="Altre azioni" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+        <MudMenuItem OnClick="TagPeriodoAsync">Tag per periodo</MudMenuItem>
+        <MudMenuItem OnClick="@(() => { _scegli = !_scegli; _selezionati.Clear(); })">@(_scegli ? "Fine selezione" : "Seleziona più movimenti")</MudMenuItem>
+        <MudMenuItem OnClick="EsportaExcelAsync" Disabled="_esportando">Esporta in Excel</MudMenuItem>
+    </MudMenu>
+    <MudMenu Icon="@Icons.Material.Outlined.Add" AriaLabel="Nuovo movimento" Color="Color.Primary" Variant="Variant.Filled" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+        <MudMenuItem OnClick="NuovaSpesaAsync">Spesa o entrata</MudMenuItem>
+        <MudMenuItem OnClick="NuovoGirocontoAsync">Giroconto</MudMenuItem>
+    </MudMenu>
+</div>
+<MudTextField @bind-Value="ricercaVeloce" Placeholder="Cerca causale, note, categoria, conto" Variant="Variant.Outlined" Margin="Margin.Dense"
+              Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search" Clearable="true" Immediate="true"
+              OnDebounceIntervalElapsed="CercaAsync" DebounceInterval="350" Class="mb-3" />
+
+@* === Ricerca avanzata (toggle) === *@
+@if (_filtriAvanzatiAperti)
+{
+    <MudPaper Class="pa-3 mb-3" Elevation="0" Style="border:1px solid var(--mud-palette-lines-default)">
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_filtro.Movimento" Label="Causale (contiene)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" sm="6">
+                <MudAutocomplete T="CategoriaDto" @bind-Value="_categoriaFiltro" SearchFunc="CercaCategorie"
+                                 ToStringFunc="@(c => c?.PercorsoGerarchico ?? string.Empty)"
+                                 Label="Categoria" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                 Clearable="true" ResetValueOnEmptyText="true" CoerceText="true"
+                                 Placeholder="Cerca categoria…" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="int" @bind-SelectedValues="_contiFiltro" MultiSelection="true" Clearable="true"
+                           Label="Conto" Variant="Variant.Outlined" Margin="Margin.Dense"
+                           MultiSelectionTextFunc="@(v => v.Count == 1 ? (_conti.FirstOrDefault(c => c.ContoID.ToString() == v[0])?.Conto ?? v[0]) : $"{v.Count} conti selezionati")">
+                    @foreach (var c in _conti)
+                    {
+                        <MudSelectItem T="int" Value="@c.ContoID">@c.Conto</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" sm="3"><MudNumericField T="decimal?" @bind-Value="_importoDa" Label="Importo da" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6" sm="3"><MudNumericField T="decimal?" @bind-Value="_importoA" Label="Importo a" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6" sm="3"><MudDatePicker @bind-Date="_dataMovDa" Label="Data mov. da" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6" sm="3"><MudDatePicker @bind-Date="_dataMovA" Label="Data mov. a" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6" sm="3"><MudDatePicker @bind-Date="_dataContDa" Label="Data cont. da" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6" sm="3"><MudDatePicker @bind-Date="_dataContA" Label="Data cont. a" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_filtro.Descrizione" Label="Descrizione (contiene)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_filtro.Note" Label="Note (contiene)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" sm="6">
+                <TagSelettore @bind-Selezionati="_tagFiltro" Label="Tag" Disabled="_senzaTag" />
+            </MudItem>
+            <MudItem xs="12" sm="6" Class="d-flex align-center flex-wrap" Style="gap:12px">
+                <MudSwitch T="bool" @bind-Value="_tagTutti" Color="Color.Primary" Disabled="_senzaTag"
+                           Label="@(_tagTutti ? "Con TUTTI i tag selezionati" : "Con ALMENO UNO dei tag")" />
+                <MudCheckBox T="bool" @bind-Value="_senzaTag" Label="Solo senza tag" Size="Size.Small" />
+            </MudItem>
+        </MudGrid>
+        <MudStack Row="true" Class="mt-2">
+            <MudSpacer />
+            <MudButton OnClick="ResetFiltri">Reset</MudButton>
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="CercaAsync">Applica</MudButton>
+        </MudStack>
+    </MudPaper>
+}
+
+@if (_loading && _items.Count == 0) { <MudProgressLinear Indeterminate="true" /> }
+else if (_items.Count == 0) { <MudText Class="mt-4">Nessun movimento trovato.</MudText> }
+else
+{
+    <div class="d-flex justify-space-between px-1" style="font-size:.82rem;color:var(--mud-palette-text-secondary)">
+        <span>@_items.Count@(_altri ? "+" : "") movimenti</span>
+        <span>Somma @Privacy.MascheraImporto(_items.Sum(m => m.Importo))</span>
+    </div>
+    @foreach (var g in _items.GroupBy(m => m.DataMovimento.Date))
+    {
+        <div class="cit-giorno">@g.Key.ToString("dddd d MMMM yyyy", _it)</div>
+        <div class="cit-lista">
+            @foreach (var m in g)
+            {
+                <div class="cit-riga @(_selezionati.Contains(m) ? "sel" : "")" role="button" tabindex="0" @key="m.MovimentoID" @onclick="@(() => ToccaAsync(m))">
+                    <div class="t">
+                        <div class="a">@Privacy.MascheraTesto(Titolo(m))</div>
+                        <div class="b"><span class="@(m.Categoria is null ? "manca" : "")">@(m.Categoria ?? "Senza categoria")</span> · @m.Conto@(m.GirocontoID is null ? "" : " · giroconto")</div>
+                        @if (m.Tags is { Count: > 0 }) { <div class="mt-1"><TagChips Tags="m.Tags" /></div> }
+                    </div>
+                    <div class="i @(m.Importo > 0 ? "piu" : "")">@(m.Importo > 0 && !Privacy.Attivo ? "+" : "")@Privacy.MascheraImporto(m.Importo)</div>
+                </div>
+            }
+        </div>
+    }
+    @if (_altri) { <MudButton FullWidth="true" Class="mt-3" Variant="Variant.Outlined" Color="Color.Primary" OnClick="AltriAsync">Mostra altri</MudButton> }
+}
+@if (_scegli)
+{
+    <div style="position:fixed;left:0;right:0;bottom:62px;z-index:1050;padding:10px 14px;background:var(--mud-palette-surface);border-top:1px solid var(--mud-palette-lines-default);display:flex;gap:8px;align-items:center">
+        <span style="flex:1">@(_selezionati.Count == 0 ? "Tocca i movimenti" : $"{_selezionati.Count} selezionati")</span>
+        <MudButton OnClick="@(() => { _scegli = false; _selezionati.Clear(); })">Fine</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_selezionati.Count == 0)" OnClick="TagSelezionatiAsync">Tag</MudButton>
+    </div>
+}
+
+@code {
+    private static readonly System.Globalization.CultureInfo _it = System.Globalization.CultureInfo.GetCultureInfo("it-IT");
+
+    private RicercaMovimentiRequest _filtro = new();
+    private string? ricercaVeloce;
+    private bool _filtriAvanzatiAperti;
+    private decimal? _importoDa, _importoA;
+    private DateTime? _dataMovDa, _dataMovA, _dataContDa, _dataContA;
+    private CategoriaDto? _categoriaFiltro;
+    private IEnumerable<int> _contiFiltro = Enumerable.Empty<int>();
+    private IEnumerable<int> _tagFiltro = Enumerable.Empty<int>();
+    private bool _tagTutti, _senzaTag;
+    private HashSet<MovimentoDto> _selezionati = new();
+
+    private List<MovimentoDto> _items = new();
+    private IReadOnlyList<CategoriaDto> _categorie = Array.Empty<CategoriaDto>();
+    private IReadOnlyList<ContoDto> _conti = Array.Empty<ContoDto>();
+    private bool _loading, _scegli, _altri;
+    private const int PerPagina = 100;
+
+    /// <summary>La causale bancaria spesso è generica («Pagamento POS»): se ci sono, valgono di più descrizione e note.</summary>
+    private static string Titolo(MovimentoDto m) => m.Descrizione ?? (string.IsNullOrWhiteSpace(m.Note) ? m.Movimento : $"{m.Movimento} · {m.Note}");
+
+    private async Task ToccaAsync(MovimentoDto m)
+    {
+        if (!_scegli) { await ModificaCategoriaAsync(m); return; }
+        if (!_selezionati.Remove(m)) _selezionati.Add(m);
+    }
+
+    private async Task AltriAsync()
+    {
+        var p = await Api.RicercaAsync(_filtro with { Pagina = _items.Count / PerPagina + 1, RigheXPagina = PerPagina });
+        _items.AddRange(p); _altri = p.Count == PerPagina;
+    }
+
+    // Voce speciale selezionabile nell'autocomplete per filtrare i movimenti SENZA categoria.
+    private static readonly CategoriaDto _nessunaCat =
+        new(0, "(Nessuna categoria)", null, null, "(Nessuna categoria)", DateTime.MinValue, null);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Privacy.OnChanged += AggiornaSta;
+        _categorie = await CatApi.ListaAsync(null, false);
+        _conti = await ContiApi.ListaAsync(null, false);
+       
+
+        // Arrivo dalla dashboard col filtro "senza categoria" (ha priorità sullo stato salvato).
+        if (Nav.Uri.Contains("senzaCategoria=true", StringComparison.OrdinalIgnoreCase))
+        {
+            _filtriAvanzatiAperti = true;
+            _categoriaFiltro = _nessunaCat;
+        }
+        else if (ParametroQuery("tag") is { } tagQs && int.TryParse(tagQs, out var tagId))
+        {
+            // Arrivo dalla pagina Tag: solo filtro per quel tag.
+            _filtriAvanzatiAperti = true;
+            _tagFiltro = new[] { tagId };
+        }
+        else if (Stato.Movimenti.Valorizzato)
+        {
+            var s = Stato.Movimenti;
+            ricercaVeloce = s.RicercaVeloce;
+            _filtriAvanzatiAperti = s.FiltriAvanzatiAperti;
+            _filtro.Movimento = s.Causale;
+            _filtro.Note = s.Note;
+            _filtro.Descrizione = s.Descrizione;
+            _importoDa = s.ImportoDa; _importoA = s.ImportoA;
+            _dataMovDa = s.DataMovDa; _dataMovA = s.DataMovA;
+            _dataContDa = s.DataContDa; _dataContA = s.DataContA;
+            _categoriaFiltro = s.CategoriaId switch
+            {
+                null => null,
+                0 => _nessunaCat,
+                _ => _categorie.FirstOrDefault(c => c.CategoriaID == s.CategoriaId)
+            };
+            _contiFiltro = s.ContiIds is { Count: > 0 } ? s.ContiIds.ToArray() : Array.Empty<int>();
+            _tagFiltro = s.TagIds is { Count: > 0 } ? s.TagIds.ToArray() : Array.Empty<int>();
+            _tagTutti = s.TagTutti;
+            _senzaTag = s.SenzaTag;
+        }
+
+        await CercaAsync();
+    }
+
+    /// <summary>Valore di un parametro della query string corrente (null se assente).</summary>
+    private string? ParametroQuery(string nome)
+    {
+        var q = new Uri(Nav.Uri).Query.TrimStart('?');
+        foreach (var coppia in q.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var kv = coppia.Split('=', 2);
+            if (string.Equals(Uri.UnescapeDataString(kv[0]), nome, StringComparison.OrdinalIgnoreCase))
+                return kv.Length > 1 ? Uri.UnescapeDataString(kv[1]) : string.Empty;
+        }
+        return null;
+    }
+
+    private void SalvaStato()
+    {
+        var s = Stato.Movimenti;
+        s.Valorizzato = true;
+        s.RicercaVeloce = ricercaVeloce;
+        s.FiltriAvanzatiAperti = _filtriAvanzatiAperti;
+        s.Causale = _filtro.Movimento;
+        s.Note = _filtro.Note;
+        s.Descrizione = _filtro.Descrizione;
+        s.ImportoDa = _importoDa; s.ImportoA = _importoA;
+        s.DataMovDa = _dataMovDa; s.DataMovA = _dataMovA;
+        s.DataContDa = _dataContDa; s.DataContA = _dataContA;
+        s.CategoriaId = _categoriaFiltro?.CategoriaID;
+        s.ContiIds = _contiFiltro.Any() ? _contiFiltro.ToList() : null;
+        s.TagIds = _tagFiltro.Any() ? _tagFiltro.ToList() : null;
+        s.TagTutti = _tagTutti;
+        s.SenzaTag = _senzaTag;
+    }
+
+    private Task<IEnumerable<CategoriaDto>> CercaCategorie(string? value, CancellationToken ct)
+    {
+        IEnumerable<CategoriaDto> baseList = string.IsNullOrWhiteSpace(value)
+            ? _categorie
+            : _categorie.Where(c => c.PercorsoGerarchico.Contains(value, StringComparison.OrdinalIgnoreCase));
+        // Sempre disponibile la voce speciale "(Nessuna categoria)".
+        IEnumerable<CategoriaDto> res = new[] { _nessunaCat }.Concat(baseList.Take(50));
+        return Task.FromResult(res);
+    }
+
+    private void AggiornaSta() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Privacy.OnChanged -= AggiornaSta;
+
+    /// <summary>Compone il filtro effettivo dai campi UI (riusato da ricerca ed export Excel).</summary>
+    private void ComponiFiltro()
+    {
+        _filtro = _filtro with
+        {
+            RicercaVeloce = ricercaVeloce,
+            ImportoDa = _importoDa, ImportoA = _importoA,
+            DataMovimentoDa = _dataMovDa, DataMovimentoA = _dataMovA,
+            DataContabileDa = _dataContDa, DataContabileA = _dataContA,
+            CategorieID = (_categoriaFiltro is null || _categoriaFiltro.CategoriaID == 0) ? null : new[] { _categoriaFiltro.CategoriaID },
+            SenzaCategoria = _categoriaFiltro?.CategoriaID == 0 ? true : (bool?)null,
+            ContiID = _contiFiltro.Any() ? _contiFiltro.ToArray() : null,
+            TagIDs = !_senzaTag && _tagFiltro.Any() ? _tagFiltro.ToArray() : null,
+            TagTutti = _tagTutti,
+            SenzaTag = _senzaTag ? true : null
+        };
+    }
+
+    private async Task CercaAsync()
+    {
+        _loading = true;
+        try
+        {
+            ComponiFiltro();
+            _items = (await Api.RicercaAsync(_filtro with { Pagina = 1, RigheXPagina = PerPagina })).ToList();
+            _altri = _items.Count == PerPagina;
+            _selezionati.Clear();
+            SalvaStato();
+        }
+        finally { _loading = false; }
+    }
+
+    private bool _esportando;
+
+    /// <summary>Esporta in Excel TUTTI i movimenti che rispettano i filtri correnti (no paginazione).</summary>
+    private async Task EsportaExcelAsync()
+    {
+        _esportando = true;
+        try
+        {
+            ComponiFiltro();
+            var bytes = await Api.ExportExcelAsync(_filtro);
+            if (bytes is null || bytes.Length == 0) { Snack.Add("Export fallito.", Severity.Error); return; }
+            var nome = $"Movimenti_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx";
+            await Piattaforma.CondividiAsync(nome, bytes, "Movimenti");
+        }
+        finally { _esportando = false; }
+    }
+
+    private void ResetFiltri()
+    {
+        _filtro = new RicercaMovimentiRequest();
+        ricercaVeloce = null; _importoDa = _importoA = null;
+        _dataMovDa = _dataMovA = _dataContDa = _dataContA = null;
+        _categoriaFiltro = null;
+        _contiFiltro = Array.Empty<int>();
+        _tagFiltro = Array.Empty<int>();
+        _tagTutti = _senzaTag = false;
+        Stato.Movimenti.Reset();
+    }
+
+    private async Task ModificaCategoriaAsync(MovimentoDto m)
+    {
+        var p = new DialogParameters
+        {
+            [nameof(ModificaCategoriaMovimentoDialog.MovimentoID)] = m.MovimentoID,
+            [nameof(ModificaCategoriaMovimentoDialog.Causale)] = m.Movimento,
+            [nameof(ModificaCategoriaMovimentoDialog.Note)] = m.Note,
+            [nameof(ModificaCategoriaMovimentoDialog.CategoriaCorrenteID)] = m.CategoriaID,
+            [nameof(ModificaCategoriaMovimentoDialog.Riepilogo)] = $"{m.DataMovimento:dd/MM/yyyy} · {m.Conto} · {Privacy.MascheraImporto(m.Importo)}",
+            [nameof(ModificaCategoriaMovimentoDialog.DescrizioneCorrente)] = m.Descrizione,
+            [nameof(ModificaCategoriaMovimentoDialog.TagCorrenti)] = m.Tags
+        };
+        var d = await Dialog.ShowAsync<ModificaCategoriaMovimentoDialog>("Modifica movimento", p,
+            new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Medium, FullWidth = true });
+        var r = await d.Result;
+        if (r is { Canceled: false, Data: "elimina" }) await EliminaAsync(m);
+        else if (r is { Canceled: false }) await CercaAsync();
+    }
+
+    private async Task TagSelezionatiAsync()
+    {
+        var p = new DialogParameters
+        {
+            [nameof(TagMultiplaDialog.MovimentiIDs)] = _selezionati.Select(x => x.MovimentoID).ToList()
+        };
+        var d = await Dialog.ShowAsync<TagMultiplaDialog>("Tag ai movimenti selezionati", p,
+            new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Small, FullWidth = true });
+        if ((await d.Result) is { Canceled: false }) await CercaAsync();
+    }
+
+    private async Task TagPeriodoAsync()
+    {
+        var d = await Dialog.ShowAsync<TagPeriodoDialog>("Tagga movimenti per periodo", new DialogParameters(),
+            new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Large, FullWidth = true });
+        if ((await d.Result) is { Canceled: false, Data: true }) await CercaAsync();
+    }
+
+    private async Task EliminaAsync(MovimentoDto m)
+    {
+        var msg = m.GirocontoID is null
+            ? $"Eliminare il movimento '{m.Movimento}'?"
+            : "È un GIROCONTO: l'eliminazione rimuoverà entrambe le righe collegate. Procedere?";
+        var ok = await Dialog.ShowMessageBox("Eliminazione", msg, yesText: "Elimina", cancelText: "Annulla");
+        if (ok != true) return;
+        var r = await Api.EliminaAsync(m.MovimentoID);
+        if (r.IsSuccessStatusCode) { Snack.Add("Movimento eliminato.", Severity.Success); await CercaAsync(); }
+        else Snack.Add("Operazione non riuscita.", Severity.Error);
+    }
+
+    private async Task NuovaSpesaAsync()
+    {
+        var d = await Dialog.ShowAsync<NuovaSpesaDialog>("Nuova spesa/entrata", new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if ((await d.Result) is { Canceled: false }) await CercaAsync();
+    }
+
+    private async Task NuovoGirocontoAsync()
+    {
+        var d = await Dialog.ShowAsync<NuovoGirocontoDialog>("Nuovo giroconto", new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if ((await d.Result) is { Canceled: false }) await CercaAsync();
+    }
+}

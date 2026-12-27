@@ -1,0 +1,146 @@
+@page "/tag"
+@inject TagApi TagApi
+@inject IDialogService Dialog
+@inject ISnackbar Snack
+@inject PrivacyModeService Privacy
+@inject NavigationManager Nav
+@implements IDisposable
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+    <MudText Typo="Typo.h4">Tag</MudText>
+    <MudSpacer />
+    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.DateRange" OnClick="@(() => TagPeriodoAsync(null))">
+        Tagga per periodo
+    </MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.NewLabel" OnClick="@(() => ModificaAsync(null))">
+        Nuovo tag
+    </MudButton>
+</MudStack>
+
+<MudText Typo="Typo.body2" Class="mb-3">
+    I tag etichettano i movimenti a prescindere dalla categoria (es. «Vacanze 2026», «Lavori casa»).
+    Sono comuni a tutta la famiglia.
+</MudText>
+
+<MudTextField @bind-Value="_filtro" Placeholder="Cerca tag…" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+              Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Immediate="true" Class="mb-2" Style="max-width:360px" />
+
+<MudDataGrid T="TagDto" Items="Filtrati" Dense="true" Hover="true" Loading="_loading" SortMode="SortMode.Single">
+    <Columns>
+        <TemplateColumn Title="Tag" SortBy="@(x => x.Tag)">
+            <CellTemplate><TagChips Tags="@(new[] { new TagBreveDto(context.Item.TagID, context.Item.Tag, context.Item.Colore, context.Item.Visibilita) })" /></CellTemplate>
+        </TemplateColumn>
+        <TemplateColumn Title="Movimenti" SortBy="@(x => x.NumeroMovimenti)">
+            <CellTemplate>
+                @if (context.Item.NumeroMovimenti > 0)
+                {
+                    <MudLink OnClick="@(() => MovimentiAsync(context.Item))">@context.Item.NumeroMovimenti</MudLink>
+                }
+                else { <span>0</span> }
+            </CellTemplate>
+        </TemplateColumn>
+        <TemplateColumn Title="Entrate" SortBy="@(x => x.TotaleEntrate)" CellClass="text-right" HeaderClass="text-right">
+            <CellTemplate><span style="color:var(--mud-palette-success)">@Privacy.MascheraImporto(context.Item.TotaleEntrate)</span></CellTemplate>
+        </TemplateColumn>
+        <TemplateColumn Title="Uscite" SortBy="@(x => x.TotaleUscite)" CellClass="text-right" HeaderClass="text-right">
+            <CellTemplate><span style="color:var(--mud-palette-error)">@Privacy.MascheraImporto(context.Item.TotaleUscite)</span></CellTemplate>
+        </TemplateColumn>
+        <TemplateColumn Title="Periodo">
+            <CellTemplate>
+                @if (context.Item.PrimoMovimento is { } p && context.Item.UltimoMovimento is { } u)
+                {
+                    <span>@p.ToString("dd/MM/yyyy") – @u.ToString("dd/MM/yyyy")</span>
+                }
+            </CellTemplate>
+        </TemplateColumn>
+        <TemplateColumn CellClass="d-flex justify-end">
+            <CellTemplate>
+                <MudTooltip Text="Vedi movimenti">
+                    <MudIconButton Icon="@Icons.Material.Filled.ReceiptLong" Size="Size.Small" OnClick="@(() => MovimentiAsync(context.Item))" />
+                </MudTooltip>
+                <MudTooltip Text="Tagga per periodo">
+                    <MudIconButton Icon="@Icons.Material.Filled.DateRange" Size="Size.Small" OnClick="@(() => TagPeriodoAsync(context.Item.TagID))" />
+                </MudTooltip>
+                <MudTooltip Text="Analisi">
+                    <MudIconButton Icon="@Icons.Material.Filled.ShowChart" Size="Size.Small"
+                                   OnClick="@(() => Nav.NavigateTo($"/analisi/andamento?tag={context.Item.TagID}"))" />
+                </MudTooltip>
+                @if (context.Item.Modificabile)
+                {
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" OnClick="@(() => ModificaAsync(context.Item))" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(() => EliminaAsync(context.Item))" />
+                }
+            </CellTemplate>
+        </TemplateColumn>
+    </Columns>
+    <NoRecordsContent><MudText>Nessun tag. Creane uno con «Nuovo tag».</MudText></NoRecordsContent>
+</MudDataGrid>
+
+@code {
+    private List<TagDto> _tags = new();
+    private bool _loading, _puoGlobali;
+    private string? _filtro;
+
+    private IEnumerable<TagDto> Filtrati => string.IsNullOrWhiteSpace(_filtro)
+        ? _tags
+        : _tags.Where(t => t.Tag.Contains(_filtro.Trim(), StringComparison.CurrentCultureIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        Privacy.OnChanged += OnPrivacy;
+        _puoGlobali = await TagApi.PuoGestireGlobaliAsync();
+        await CaricaAsync();
+    }
+
+    private void OnPrivacy() => InvokeAsync(StateHasChanged);
+
+    private async Task CaricaAsync()
+    {
+        _loading = true;
+        try { _tags = (await TagApi.ListaAsync()).ToList(); }
+        finally { _loading = false; }
+    }
+
+    private async Task ModificaAsync(TagDto? t)
+    {
+        var p = new DialogParameters
+        {
+            [nameof(TagDialog.Tag)] = t,
+            [nameof(TagDialog.PuoGestireGlobali)] = _puoGlobali
+        };
+        var d = await Dialog.ShowAsync<TagDialog>(t is null ? "Nuovo tag" : "Modifica tag", p,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+        if ((await d.Result) is { Canceled: false }) await CaricaAsync();
+    }
+
+    private async Task EliminaAsync(TagDto t)
+    {
+        var msg = t.NumeroMovimenti > 0
+            ? $"Eliminare il tag «{t.Tag}»? Verrà tolto da {t.NumeroMovimenti} movimenti (i movimenti restano)."
+            : $"Eliminare il tag «{t.Tag}»?";
+        var ok = await Dialog.ShowMessageBox("Elimina tag", msg, yesText: "Elimina", cancelText: "Annulla");
+        if (ok != true) return;
+        var errore = await TagApi.EliminaAsync(t.TagID);
+        if (errore is null) { Snack.Add("Tag eliminato.", Severity.Success); await CaricaAsync(); }
+        else Snack.Add(errore, Severity.Error);
+    }
+
+    private async Task MovimentiAsync(TagDto t)
+    {
+        var d = await Dialog.ShowAsync<TagMovimentiDialog>($"Movimenti con tag «{t.Tag}»",
+            new DialogParameters { [nameof(TagMovimentiDialog.TagID)] = t.TagID },
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseOnEscapeKey = true });
+        if ((await d.Result) is { Canceled: false, Data: true }) await CaricaAsync();
+    }
+
+    private async Task TagPeriodoAsync(int? tagId)
+    {
+        var d = await Dialog.ShowAsync<TagPeriodoDialog>("Tagga movimenti per periodo",
+            new DialogParameters { [nameof(TagPeriodoDialog.TagIniziale)] = tagId },
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseOnEscapeKey = true });
+        await d.Result;
+        await CaricaAsync();
+    }
+
+    public void Dispose() => Privacy.OnChanged -= OnPrivacy;
+}

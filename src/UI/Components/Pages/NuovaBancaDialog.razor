@@ -1,0 +1,41 @@
+@inject BancheApi Api
+@inject ISnackbar Snack
+
+<MudDialog>
+    <DialogContent>
+        <MudTextField @bind-Value="banca" Label="Nome della banca" Variant="Variant.Outlined" Margin="Margin.Dense"
+                      HelperText="Con «Intesa», «ING» o «UniCredit» nel nome, il formato Excel viene scelto da solo." />
+        @if (!string.IsNullOrEmpty(errore)) { <MudAlert Severity="Severity.Error" Class="mt-2">@errore</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Mud.Cancel())">Annulla</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SalvaAsync">Salva</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Mud { get; set; } = default!;
+    [Parameter] public BancaDto? BancaDaModificare { get; set; }
+    private string banca = "";
+    private string? errore;
+
+    protected override void OnInitialized() => banca = BancaDaModificare?.Banca ?? "";
+
+    private async Task SalvaAsync()
+    {
+        if (string.IsNullOrWhiteSpace(banca)) { errore = "Scrivi il nome della banca."; return; }
+        if (BancaDaModificare is { } b)
+        {
+            errore = (await Api.ModificaAsync(new(b.BancaID, banca.Trim(), null))).Errore;
+            if (errore is not null) return;
+            Mud.Close(DialogResult.Ok(b.BancaID));
+        }
+        else
+        {
+            var id = await Api.CreaAsync(new(banca.Trim(), null));
+            if (id is null) { errore = "Creazione non riuscita."; return; }
+            Mud.Close(DialogResult.Ok(id.Value));
+        }
+        Snack.Add("Banca salvata.", Severity.Success);
+    }
+}

@@ -1,0 +1,41 @@
+html, body { margin: 0; font-family: Roboto, "Noto Sans", system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+body { overflow-x: hidden; background: var(--mud-palette-background); }
+#blazor-error-ui { display: none; position: fixed; inset: auto 0 0 0; padding: 1rem; background: #ffd0d0; color: #400; z-index: 2000; }
+
+.cit-pagina { padding: 12px 14px calc(92px + env(safe-area-inset-bottom)); max-width: 1100px; margin: 0 auto; }
+.cit-serratura { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--mud-palette-background); color: var(--mud-palette-text-primary); text-align: center; padding: 24px; }
+
+.cit-tasti { position: fixed; inset: auto 0 0 0; z-index: 1100; display: flex; background: var(--mud-palette-surface); border-top: 1px solid var(--mud-palette-lines-default); padding-bottom: env(safe-area-inset-bottom); }
+.cit-tasti a { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px 7px; font-size: .69rem; color: var(--mud-palette-text-secondary); text-decoration: none; }
+.cit-tasti a.active { color: var(--mud-palette-primary); font-weight: 600; }
+
+/* Righe dei movimenti */
+.cit-giorno { font-size: .78rem; font-weight: 600; color: var(--mud-palette-text-secondary); padding: 14px 4px 6px; }
+.cit-lista { background: var(--mud-palette-surface); border-radius: 10px; overflow: hidden; }
+.cit-riga { display: flex; gap: 10px; align-items: flex-start; padding: 11px 12px; border: 0; border-bottom: 1px solid var(--mud-palette-lines-default); cursor: pointer; }
+.cit-riga:last-child { border-bottom: 0; }
+.cit-riga > .t { flex: 1; min-width: 0; }
+.cit-riga .a { font-size: .95rem; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.cit-riga .b { font-size: .79rem; color: var(--mud-palette-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+.cit-riga .i { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; font-size: .95rem; }
+.cit-riga.sel { background: color-mix(in srgb, var(--mud-palette-primary) 12%, transparent); }
+.piu { color: var(--mud-palette-success); }
+.manca { color: var(--mud-palette-warning) !important; }
+
+/* Schermi stretti: titoli e barre dei comandi vanno a capo invece di uscire dallo schermo */
+@media (max-width: 700px) {
+    .mud-typography-h4 { font-size: 1.45rem; font-weight: 600; }
+    .cit-pagina .d-flex.flex-row { flex-wrap: wrap; }
+    .cit-pagina [style*="max-width:"].mud-input-control, .cit-pagina .mud-input-control [style*="max-width:"] { max-width: none !important; }
+    .mud-table-cell[data-label]:empty { display: none !important; }
+    .mud-table-root .mud-icon-button { padding: 10px; }
+    .mud-simple-table td.text-right { white-space: nowrap; }
+    .cit-pagina .d-flex.flex-row > .mud-input-control { max-width: none !important; flex: 1 1 100%; }
+    .cit-pagina .d-flex.flex-row > .flex-grow-1:not(.mud-input-control) { display: none; }
+    .mud-dialog { margin: 8px !important; width: calc(100% - 16px) !important; max-width: none !important; }
+    .mud-dialog .mud-dialog-content { max-height: 68vh; overflow-y: auto; }
+    .mud-dialog .mud-dialog-actions { flex-wrap: wrap; }
+    .mud-simple-table { overflow-x: auto; }
+    .mud-table-cell[data-label] { overflow-wrap: anywhere; text-align: right; gap: 12px; }
+    .mud-table-cell[data-label]::before { text-align: left; }
+}

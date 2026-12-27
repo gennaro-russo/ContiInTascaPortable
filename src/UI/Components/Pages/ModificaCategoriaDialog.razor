@@ -1,0 +1,50 @@
+@inject CategorieApi Api
+@inject ISnackbar Snack
+
+@*
+    Rinomina la descrizione di una categoria. NON tocca il padre (CambiaPadre = false):
+    per spostare la categoria si usa il dialog "Sposta".
+*@
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-2">
+            Percorso attuale: <b>@Categoria.PercorsoGerarchico</b>
+        </MudText>
+        <MudTextField @bind-Value="_nome" Label="Descrizione categoria" Variant="Variant.Outlined" Margin="Margin.Dense"
+                      Immediate="true" AutoFocus="true" />
+        @if (errore is not null) { <MudAlert Severity="Severity.Error" Class="mt-2">@errore</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Mud.Cancel())">Annulla</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SalvaAsync"
+                   Disabled="@(_inCorso || string.IsNullOrWhiteSpace(_nome) || _nome.Trim() == Categoria.Categoria)">Salva</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Mud { get; set; } = default!;
+
+    [Parameter] public CategoriaDto Categoria { get; set; } = default!;
+
+    private string _nome = "";
+    private bool _inCorso;
+    private string? errore;
+
+    protected override void OnInitialized() => _nome = Categoria.Categoria;
+
+    private async Task SalvaAsync()
+    {
+        errore = null;
+        if (string.IsNullOrWhiteSpace(_nome)) return;
+        _inCorso = true;
+        try
+        {
+            // Solo rinomina: padre INVARIATO (CambiaPadre = false).
+            var r = await Api.ModificaAsync(new ModificaCategoriaRequest(Categoria.CategoriaID, _nome.Trim(), null, CambiaPadre: false));
+            if (r.IsSuccessStatusCode) { Snack.Add("Categoria rinominata.", Severity.Success); Mud.Close(DialogResult.Ok(true)); }
+            else { errore = await r.Content.ReadAsStringAsync(); }
+        }
+        finally { _inCorso = false; }
+    }
+}

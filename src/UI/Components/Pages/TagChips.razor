@@ -1,0 +1,41 @@
+@*
+    Chip compatte dei tag di un movimento.
+*@
+@if (Tags is { Count: > 0 })
+{
+    <span class="d-inline-flex flex-wrap" style="gap:2px">
+        @foreach (var t in Tags)
+        {
+            if (OnRimuovi.HasDelegate)
+            {
+                <MudChip T="int" Size="Size.Small" Class="ma-0" Style="@StileChip(t.Colore)"
+                         OnClose="@(() => OnRimuovi.InvokeAsync(t))">@t.Tag</MudChip>
+            }
+            else
+            {
+                <MudChip T="int" Size="Size.Small" Class="ma-0" Style="@StileChip(t.Colore)">@t.Tag</MudChip>
+            }
+        }
+    </span>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<TagBreveDto>? Tags { get; set; }
+    /// <summary>Se valorizzato, le chip mostrano la "x" per rimuovere il tag.</summary>
+    [Parameter] public EventCallback<TagBreveDto> OnRimuovi { get; set; }
+
+    /// <summary>Sfondo = colore del tag; testo bianco o nero in base alla luminosità.</summary>
+    public static string StileChip(string? colore)
+    {
+        if (string.IsNullOrWhiteSpace(colore) || colore.Length != 7 || colore[0] != '#') return "height:22px;font-size:.75rem";
+        try
+        {
+            int r = Convert.ToInt32(colore.Substring(1, 2), 16);
+            int g = Convert.ToInt32(colore.Substring(3, 2), 16);
+            int b = Convert.ToInt32(colore.Substring(5, 2), 16);
+            var testo = (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? "#000" : "#fff";
+            return $"background-color:{colore};color:{testo};height:22px;font-size:.75rem";
+        }
+        catch { return "height:22px;font-size:.75rem"; }
+    }
+}

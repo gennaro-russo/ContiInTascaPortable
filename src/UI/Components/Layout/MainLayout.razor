@@ -1,0 +1,154 @@
+@inherits LayoutComponentBase
+@inject NavigationManager Nav
+@inject PrivacyModeService Privacy
+@inject Serratura Serratura
+@inject CustodeArchivio Custode
+@inject PostaInArrivo Posta
+@inject IPiattaforma Piattaforma
+@inject AggiornamentoApp Aggiornamento
+@implements IDisposable
+
+<MudThemeProvider @ref="_tema" Theme="Aspetto.Tema" IsDarkMode="@(_scuro)" />
+
+@if (!Serratura.Aperta || !_apertaUnaVolta)
+{
+    <div class="cit-serratura">
+        <MudIcon Icon="@Icons.Material.Outlined.Lock" Style="font-size:3rem" Color="Color.Primary" />
+        <MudText Typo="Typo.h5" Class="mt-3">ContiInTasca</MudText>
+        <MudText Typo="Typo.body2" Class="mb-5 mt-1">I tuoi conti sono bloccati.</MudText>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" StartIcon="@Icons.Material.Outlined.Fingerprint"
+                   OnClick="ApriAsync" Disabled="_inCorso">Sblocca</MudButton>
+    </div>
+}
+@* Al primo avvio non si disegna nulla prima dello sblocco. Dopo un blocco la schermata resta in memoria ma nascosta:
+   così non si perdono un modulo a metà o il file scelto dal selettore di Android. *@
+@if (_apertaUnaVolta)
+{
+<div style="@(Serratura.Aperta ? null : "display:none")">
+    <MudPopoverProvider />
+    <MudDialogProvider />
+    <MudSnackbarProvider />
+
+    @if (!_caricato)
+    {
+        <div class="cit-serratura"><MudProgressCircular Indeterminate="true" Color="Color.Primary" /></div>
+    }
+    else if (Custode.Stato != StatoArchivio.Pronto)
+    {
+        <div class="cit-pagina"><Benvenuto /></div>
+    }
+    else
+    {
+        <MudLayout>
+            <MudAppBar Elevation="0" Dense="true" Class="cit-barra">
+                <MudIconButton Icon="@Icons.Material.Outlined.Menu" Color="Color.Inherit" Edge="Edge.Start" aria-label="Menu"
+                               OnClick="@(() => _menu = !_menu)" />
+                <MudText Typo="Typo.h6">ContiInTasca</MudText>
+                <MudSpacer />
+                <MudIconButton Icon="@(Privacy.Attivo ? Icons.Material.Outlined.VisibilityOff : Icons.Material.Outlined.Visibility)" Color="Color.Inherit"
+                               aria-label="@(Privacy.Attivo ? "Mostra gli importi" : "Nascondi gli importi")" OnClick="@(() => Privacy.Toggle())" />
+            </MudAppBar>
+            <MudDrawer @bind-Open="_menu" Elevation="1" Variant="DrawerVariant.Temporary" Width="290px">
+                <NavMenu />
+            </MudDrawer>
+            <MudMainContent>
+                <div class="cit-pagina">
+                    @if (_novita)
+                    {
+                        <MudAlert Severity="Severity.Info" Class="mb-3" ShowCloseIcon="true" CloseIconClicked="@(() => _novita = false)">
+                            È pronta la versione @Aggiornamento.Disponibile?.Versione. <MudLink Href="impostazioni">Aggiorna</MudLink>
+                        </MudAlert>
+                    }
+                    <ErrorBoundaryLogger @ref="_errori">
+                        <ChildContent>@Body</ChildContent>
+                        <ErrorContent>
+                            <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">
+                                Questa schermata si è interrotta. I dati salvati sono al sicuro.
+                                <div><MudButton Class="mt-2" Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => _errori?.Recover())">Riprova</MudButton></div>
+                            </MudAlert>
+                        </ErrorContent>
+                    </ErrorBoundaryLogger>
+                </div>
+            </MudMainContent>
+        </MudLayout>
+        <nav class="cit-tasti">
+            <NavLink href="" Match="NavLinkMatch.All"><MudIcon Icon="@Icons.Material.Outlined.Dashboard" /><span>Riepilogo</span></NavLink>
+            <NavLink href="movimenti"><MudIcon Icon="@Icons.Material.Outlined.ReceiptLong" /><span>Movimenti</span></NavLink>
+            <NavLink href="import-excel"><MudIcon Icon="@Icons.Material.Outlined.UploadFile" /><span>Importa</span></NavLink>
+            <NavLink href="analisi/andamento"><MudIcon Icon="@Icons.Material.Outlined.ShowChart" /><span>Andamento</span></NavLink>
+            <NavLink href="dati"><MudIcon Icon="@Icons.Material.Outlined.Lock" /><span>Backup</span></NavLink>
+        </nav>
+    }
+</div>
+}
+
+@code {
+    private bool _menu, _caricato, _inCorso, _scuro, _novita, _apertaUnaVolta;
+    private MudThemeProvider? _tema;
+    private ErrorBoundaryLogger? _errori;
+
+    protected override void OnInitialized()
+    {
+        Privacy.OnChanged += Aggiorna;
+        Serratura.Cambiata += SerraturaCambiata;
+        Custode.Cambiato += Aggiorna;
+        Posta.Arrivato += SmistaPosta;
+        Nav.LocationChanged += PaginaCambiata;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool primo)
+    {
+        if (!primo) return;
+        if (_tema is not null)
+        {
+            _scuro = await _tema.GetSystemPreference();
+            await _tema.WatchSystemPreference(async v => { _scuro = v; await InvokeAsync(StateHasChanged); });
+        }
+        await ApriAsync();
+    }
+
+    private async Task ApriAsync()
+    {
+        if (_inCorso) return;
+        _inCorso = true; StateHasChanged();
+        try
+        {
+            // Se Android ricrea la schermata con l'app ancora aperta, non serve un secondo sblocco.
+            if (!Serratura.Aperta && !await Serratura.ApriAsync()) return;
+            _apertaUnaVolta = true;
+            if (!_caricato) { await Custode.CaricaAsync(); _caricato = true; _ = CercaNovitaAsync(); }
+            SmistaPosta();
+        }
+        finally { _inCorso = false; StateHasChanged(); }
+    }
+
+    private async Task CercaNovitaAsync()
+    {
+        await Task.Delay(4000);
+        _novita = await Aggiornamento.ControllaInSilenzioAsync();
+        if (_novita) await InvokeAsync(StateHasChanged);
+    }
+
+    private void SerraturaCambiata() => InvokeAsync(async () =>
+    {
+        StateHasChanged();
+        if (!Serratura.Aperta) { Piattaforma.PulisciTemporanei(); await ApriAsync(); }
+    });
+
+    /// <summary>Un file condiviso con l'app apre la pagina giusta, ma solo dopo lo sblocco.</summary>
+    private void SmistaPosta() => InvokeAsync(() =>
+    {
+        if (!Serratura.Aperta || !_caricato || Custode.Stato != StatoArchivio.Pronto || Posta.File is not { } f) return;
+        var ext = Path.GetExtension(f.Nome).ToLowerInvariant();
+        Nav.NavigateTo(ext is ".xls" or ".xlsx" ? "import-excel" : "dati");
+    });
+
+    private void Aggiorna() => InvokeAsync(StateHasChanged);
+    private void PaginaCambiata(object? s, LocationChangedEventArgs e) { _errori?.Recover(); _menu = false; Aggiorna(); }
+
+    public void Dispose()
+    {
+        Privacy.OnChanged -= Aggiorna; Serratura.Cambiata -= SerraturaCambiata; Custode.Cambiato -= Aggiorna;
+        Posta.Arrivato -= SmistaPosta; Nav.LocationChanged -= PaginaCambiata;
+    }
+}

@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ContiInTasca.Android</RootNamespace>
+    <AssemblyName>ContiInTascaPortable</AssemblyName>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCssItems>false</EnableDefaultCssItems>
+    <ApplicationTitle>ContiInTasca Portable</ApplicationTitle>
+    <!-- Diverso dall'app con server (com.contiintasca.app): le due app possono stare insieme durante il passaggio. NON cambiarlo. -->
+    <ApplicationId>com.gennaro.contiintasca.portable</ApplicationId>
+    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <SatelliteResourceLanguages>it</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Autoprova)' == 'true'"><DefineConstants>$(DefineConstants);AUTOPROVA</DefineConstants></PropertyGroup>
+  <ItemGroup Condition="'$(Autoprova)' == 'true'"><MauiAsset Include="../../tools/ing-prova.xlsx" LogicalName="ing.xlsx" /></ItemGroup>
+  <!-- Firma: il file esiste solo sui computer autorizzati (mai in git). -->
+  <Import Project="../../firma/firma.props" Condition="Exists('../../firma/firma.props')" />
+  <ItemGroup>
+    <MauiIcon Include="Resources/AppIcon/appicon.svg" ForegroundFile="Resources/AppIcon/appiconfg.svg" Color="#1F6B5C" />
+    <MauiSplashScreen Include="Resources/Splash/splash.svg" Color="#1F6B5C" BaseSize="128,128" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="$(MauiVersion)" />
+    <PackageReference Include="Xamarin.AndroidX.Biometric" Version="1.1.0.30" />
+    <ProjectReference Include="../UI/UI.csproj" />
+  </ItemGroup>
+</Project>

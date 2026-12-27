@@ -1,0 +1,380 @@
+@page "/analisi/andamento"
+@inject AndamentoApi Api
+@inject ContiApi ContiApi
+@inject CategorieApi CatApi
+@inject PrivacyModeService Privacy
+@inject StatoRicercheService Stato
+@inject NavigationManager Nav
+@implements IDisposable
+
+<MudText Typo="Typo.h4" GutterBottom="true">Andamento entrate / uscite</MudText>
+
+@* ─── Pannello filtri ─────────────────────────────────────────────────────── *@
+<MudPaper Class="pa-3 mb-3" Elevation="1">
+    <MudGrid Spacing="2" AlignItems="AlignItems.End">
+
+        @* Conti *@
+        <MudItem xs="12" sm="6" md="3">
+            <MudSelect T="int" MultiSelection="true"
+                       @bind-SelectedValues="_contiSelezionati"
+                       Label="Conti" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       MultiSelectionTextFunc="@(ids => ids.Count == 0 || ids.Count == _conti.Count ? "Tutti" : $"{ids.Count} selezionati")">
+                @foreach (var c in _conti)
+                {
+                    <MudSelectItem T="int" Value="c.ContoID">@c.Conto</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+
+        @* Categoria (ricercabile; selezionando una macro include le sotto-categorie) *@
+        <MudItem xs="12" sm="6" md="3">
+            <MudAutocomplete T="CategoriaDto" @bind-Value="_categoriaFiltro" SearchFunc="CercaCategorie"
+                             ToStringFunc="@(c => c?.PercorsoGerarchico ?? string.Empty)"
+                             Label="Categoria" Variant="Variant.Outlined" Margin="Margin.Dense"
+                             Clearable="true" ResetValueOnEmptyText="true" CoerceText="true"
+                             Placeholder="Tutte (cerca…)" />
+        </MudItem>
+
+        @* Tag (OR) *@
+        <MudItem xs="12" sm="6" md="3">
+            <TagSelettore @bind-Selezionati="_tagSelezionati" Label="Tag" />
+        </MudItem>
+
+        @* Data Da *@
+        <MudItem xs="6" sm="3" md="2">
+            <MudDatePicker @bind-Date="_dataDa" Label="Da" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" DateFormat="dd/MM/yyyy" />
+        </MudItem>
+
+        @* Data A *@
+        <MudItem xs="6" sm="3" md="2">
+            <MudDatePicker @bind-Date="_dataA" Label="A" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" DateFormat="dd/MM/yyyy" />
+        </MudItem>
+
+        @* Bottone aggiorna *@
+        <MudItem xs="12" md="1">
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" FullWidth="true"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       OnClick="AggiornaDati" Disabled="_loading">
+                Aggiorna
+            </MudButton>
+        </MudItem>
+
+    </MudGrid>
+</MudPaper>
+
+@* ─── Contenuto ──────────────────────────────────────────────────────────── *@
+@if (_errore is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-3">@_errore</MudAlert>
+}
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else if (_dati is not null)
+{
+    @* KPI rapidi *@
+    <MudGrid Spacing="2" Class="mb-3">
+        <MudItem xs="6" sm="3">
+            <MudPaper Class="pa-3 text-center" Elevation="1">
+                <MudText Typo="Typo.caption">Entrate totali</MudText>
+                <MudText Typo="Typo.h6" Color="Color.Success">@Privacy.MascheraImporto(_dati.TotaleEntrate)</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudPaper Class="pa-3 text-center" Elevation="1">
+                <MudText Typo="Typo.caption">Uscite totali</MudText>
+                <MudText Typo="Typo.h6" Color="Color.Error">@Privacy.MascheraImporto(_dati.TotaleUscite)</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            @{
+                var netto = _dati.TotaleEntrate - _dati.TotaleUscite;
+            }
+            <MudPaper Class="pa-3 text-center" Elevation="1">
+                <MudText Typo="Typo.caption">Netto</MudText>
+                <MudText Typo="Typo.h6" Color="@(netto >= 0 ? Color.Success : Color.Error)">
+                    @Privacy.MascheraImporto(netto)
+                </MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudPaper Class="pa-3 text-center" Elevation="1">
+                <MudText Typo="Typo.caption">Giorni analizzati</MudText>
+                <MudText Typo="Typo.h6">@(((_dataA ?? DateTime.Today).Date - (_dataDa ?? DateTime.Today).Date).Days + 1)</MudText>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    @* Grafico a linee *@
+    <MudPaper Class="pa-3 mb-3" Elevation="1">
+        <MudText Typo="Typo.h6" Class="mb-2">Andamento giornaliero</MudText>
+        @if (_dati.Punti.All(p => p.Entrate == 0 && p.Uscite == 0))
+        {
+            <MudText>Nessun movimento nel periodo selezionato.</MudText>
+        }
+        else if (Privacy.Attivo)
+        {
+            <MudText Typo="Typo.body2" Style="color:var(--mud-palette-text-secondary)">
+                Grafico nascosto insieme agli importi.
+            </MudText>
+        }
+        else
+        {
+<GraficoSerie Tipo="linee" Etichette="_etichette" Serie="_serie" Altezza="260" />
+        }
+    </MudPaper>
+
+    @* Torte spese per categoria, RELATIVE alla categoria selezionata. Le torte senza
+       sottocategorie non vengono mostrate. *@
+    @if (_dati.SpesePerCategoriaPadre is { Count: > 0 } || _dati.SpesePerCategoriaLivello2 is { Count: > 0 })
+    {
+        var titolo1 = _categoriaFiltro is null ? "Spese per categoria" : $"Spese della categoria «{_categoriaFiltro.Categoria}»";
+        var titolo2 = _categoriaFiltro is null ? "Spese per categoria (2° livello)" : $"Sottocategorie di «{_categoriaFiltro.Categoria}» (livello inferiore)";
+
+        <MudGrid Spacing="2" Class="mb-3">
+            @if (_dati.SpesePerCategoriaPadre is { Count: > 0 } sp)
+            {
+                var dPadre = Home.Principali(sp);
+                <MudItem xs="12" md="6">
+                    <MudPaper Class="pa-3" Elevation="1">
+                        <MudText Typo="Typo.h6" GutterBottom="true">@titolo1</MudText>
+                        <TortaConLegenda Dati="dPadre" Palette="_palette" />
+                    </MudPaper>
+                </MudItem>
+            }
+            @if (_dati.SpesePerCategoriaLivello2 is { Count: > 0 } sl)
+            {
+                var dLiv2 = Home.Principali(sl);
+                <MudItem xs="12" md="6">
+                    <MudPaper Class="pa-3" Elevation="1">
+                        <MudText Typo="Typo.h6" GutterBottom="true">@titolo2</MudText>
+                        <TortaConLegenda Dati="dLiv2" Palette="_palette" />
+                    </MudPaper>
+                </MudItem>
+            }
+        </MudGrid>
+    }
+
+    @* Analisi per TAG (un movimento con più tag conta in ciascuno) *@
+    @if (_dati.PerTag is { Count: > 0 } perTag)
+    {
+        var tagUscite = perTag.Where(t => t.Uscite > 0).OrderByDescending(t => t.Uscite).ToList();
+        <MudGrid Spacing="2" Class="mb-3">
+            <MudItem xs="12" md="@(tagUscite.Count > 0 ? 7 : 12)">
+                <MudPaper Class="pa-3" Elevation="1">
+                    <MudText Typo="Typo.h6" Class="mb-2">Per tag</MudText>
+                    <MudSimpleTable Dense="true" Hover="true">
+                        <thead>
+                            <tr><th>Tag</th><th class="text-right">Mov.</th><th class="text-right">Entrate</th><th class="text-right">Uscite</th><th class="text-right">Netto</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var t in perTag)
+                            {
+                                var nt = t.Entrate - t.Uscite;
+                                <tr>
+                                    <td><TagChips Tags="@(new[] { new TagBreveDto(t.TagID, t.Tag, t.Colore) })" /></td>
+                                    <td class="text-right">@t.NumeroMovimenti</td>
+                                    <td class="text-right" style="color:var(--mud-palette-success)">@Privacy.MascheraImporto(t.Entrate)</td>
+                                    <td class="text-right" style="color:var(--mud-palette-error)">@Privacy.MascheraImporto(t.Uscite)</td>
+                                    <td class="text-right" style="@(nt < 0 ? "color:var(--mud-palette-error)" : "")">@Privacy.MascheraImporto(nt)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                    <MudText Typo="Typo.caption" Style="color:var(--mud-palette-text-secondary)">
+                        Un movimento con più tag è conteggiato in ciascuno: i totali per tag possono superare il totale generale.
+                    </MudText>
+                </MudPaper>
+            </MudItem>
+            @if (tagUscite.Count > 0)
+            {
+                var dTag = tagUscite.Select(t => (t.Tag, t.Uscite)).ToList();
+                var palTag = tagUscite.Select((t, i) => t.Colore ?? _palette[i % _palette.Length]).ToArray();
+                <MudItem xs="12" md="5">
+                    <MudPaper Class="pa-3" Elevation="1">
+                        <MudText Typo="Typo.h6" GutterBottom="true">Uscite per tag</MudText>
+                        <TortaConLegenda Dati="dTag" Palette="palTag" />
+                    </MudPaper>
+                </MudItem>
+            }
+        </MudGrid>
+    }
+
+    @* Riepilogo per conto *@
+    @if (_dati.PerConto.Count > 0)
+    {
+        <MudPaper Class="pa-3 mb-3" Elevation="1">
+            <MudText Typo="Typo.h6" Class="mb-2">Per conto</MudText>
+            <MudDataGrid T="RiepilogoContoDto" Items="@_dati.PerConto" Dense="true" Hover="true">
+                <Columns>
+                    <PropertyColumn Property="x => x.Conto" Title="Conto" />
+                    <TemplateColumn Title="Entrate" CellClass="text-right">
+                        <CellTemplate>@Privacy.MascheraImporto(context.Item.Entrate)</CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn Title="Uscite" CellClass="text-right">
+                        <CellTemplate>@Privacy.MascheraImporto(context.Item.Uscite)</CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn Title="Netto" CellClass="text-right">
+                        <CellTemplate>
+                            @{
+                                var n = context.Item.Entrate - context.Item.Uscite;
+                            }
+                            <span style="color:@(n < 0 ? "var(--mud-palette-error)" : "inherit")">@Privacy.MascheraImporto(n)</span>
+                        </CellTemplate>
+                    </TemplateColumn>
+                </Columns>
+            </MudDataGrid>
+        </MudPaper>
+    }
+
+    @* Riepilogo per categoria *@
+    @if (_dati.PerCategoria.Count > 0)
+    {
+        <MudPaper Class="pa-3 mb-3" Elevation="1">
+            <MudText Typo="Typo.h6" Class="mb-2">Uscite per categoria</MudText>
+            <MudDataGrid T="RiepilogoCategoriaDto" Items="@_dati.PerCategoria" Dense="true" Hover="true">
+                <Columns>
+                    <PropertyColumn Property="x => x.Categoria" Title="Categoria" />
+                    <TemplateColumn Title="Importo" CellClass="text-right">
+                        <CellTemplate>@Privacy.MascheraImporto(context.Item.Importo)</CellTemplate>
+                    </TemplateColumn>
+                </Columns>
+            </MudDataGrid>
+        </MudPaper>
+    }
+}
+
+@code {
+
+    private IReadOnlyList<ContoDto>     _conti      = Array.Empty<ContoDto>();
+    private IReadOnlyList<CategoriaDto> _categorie  = Array.Empty<CategoriaDto>();
+
+    private IEnumerable<int> _contiSelezionati = Enumerable.Empty<int>();
+    private CategoriaDto? _categoriaFiltro;
+    private IEnumerable<int> _tagSelezionati = Enumerable.Empty<int>();
+
+    private Task<IEnumerable<CategoriaDto>> CercaCategorie(string? value, CancellationToken ct)
+    {
+        IEnumerable<CategoriaDto> res = string.IsNullOrWhiteSpace(value)
+            ? _categorie
+            : _categorie.Where(c => c.PercorsoGerarchico.Contains(value, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(res.Take(50));
+    }
+
+    private DateTime? _dataDa = DateTime.Today.AddDays(-31);
+    private DateTime? _dataA  = DateTime.Today;
+
+    private AndamentoAvanzatoDto? _dati;
+    private List<GraficoSerie.SerieGrafico> _serie = new();
+    private List<string> _etichette = new();
+    private bool                  _loading;
+    private string?               _errore;
+
+    /// <summary>Media mobile centrata (finestra dispari) per la curva di tendenza "morbida".</summary>
+    private static double[] MediaMobile(double[] valori, int finestra)
+    {
+        if (valori.Length == 0) return valori;
+        int raggio = Math.Max(1, finestra / 2);
+        var outp = new double[valori.Length];
+        for (int i = 0; i < valori.Length; i++)
+        {
+            int da = Math.Max(0, i - raggio), a = Math.Min(valori.Length - 1, i + raggio);
+            double somma = 0; int n = 0;
+            for (int j = da; j <= a; j++) { somma += valori[j]; n++; }
+            outp[i] = n > 0 ? somma / n : 0;
+        }
+        return outp;
+    }
+
+    private static readonly string[] _palette = Aspetto.Grafici;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Privacy.OnChanged += AggiornaSta;
+        var contiTask = ContiApi.ListaAsync(null, false);
+        var catTask   = CatApi.ListaAsync(null, false);
+        await Task.WhenAll(contiTask, catTask);
+        _conti     = contiTask.Result;
+        _categorie = catTask.Result;
+
+        if (Stato.Andamento.Valorizzato)
+        {
+            var s = Stato.Andamento;
+            if (s.DataDa is not null) _dataDa = s.DataDa;
+            if (s.DataA is not null) _dataA = s.DataA;
+            if (s.ContiIds is not null) _contiSelezionati = s.ContiIds.ToList();
+            if (s.CategoriaId is { } cid) _categoriaFiltro = _categorie.FirstOrDefault(c => c.CategoriaID == cid);
+            if (s.TagIds is not null) _tagSelezionati = s.TagIds.ToList();
+        }
+
+        // Arrivo dalla pagina Tag (?tag=ID): analisi di quel tag sull'intero periodo coperto.
+        var qs = new Uri(Nav.Uri).Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Split('=', 2)).FirstOrDefault(x => x[0].Equals("tag", StringComparison.OrdinalIgnoreCase) && x.Length == 2);
+        if (qs is not null && int.TryParse(qs[1], out var tagQ))
+        {
+            _tagSelezionati = new[] { tagQ };
+            _categoriaFiltro = null;
+            _dataDa = DateTime.Today.AddYears(-3);
+            _dataA = DateTime.Today;
+        }
+
+        await AggiornaDati();
+    }
+
+    private void AggiornaSta() => InvokeAsync(StateHasChanged);
+    public void Dispose() => Privacy.OnChanged -= AggiornaSta;
+
+    private async Task AggiornaDati()
+    {
+        var da = (_dataDa ?? DateTime.Today.AddDays(-31)).Date;
+        var a  = (_dataA  ?? DateTime.Today).Date;
+        if (da > a) { a = da; _dataA = a; }
+
+        var contiIds = _contiSelezionati.ToList();
+        int[]? categorieIds = _categoriaFiltro is null ? null : new[] { _categoriaFiltro.CategoriaID };
+
+        // Salva lo stato della ricerca per ripristinarlo al rientro nella pagina.
+        Stato.Andamento.Valorizzato = true;
+        Stato.Andamento.DataDa = _dataDa;
+        Stato.Andamento.DataA = _dataA;
+        Stato.Andamento.ContiIds = contiIds;
+        Stato.Andamento.CategoriaId = _categoriaFiltro?.CategoriaID;
+        var tagIds = _tagSelezionati.ToList();
+        Stato.Andamento.TagIds = tagIds;
+
+        _loading = true;
+        _errore = null;
+        try
+        {
+            _dati = await Api.GetAsync(
+                da, a,
+                contiIds.Count > 0 ? contiIds : null,
+                categorieIds,
+                tagIds.Count > 0 ? tagIds : null);
+
+            if (_dati is not null)
+            {
+                var net = _dati.Punti.Select(p => (double)(p.Entrate - p.Uscite)).ToArray();
+                _etichette = _dati.Punti.Select(p => p.Giorno.ToString((a - da).TotalDays > 370 ? "MM/yy" : "dd/MM")).ToList();
+                _serie = new()
+                {
+                    new("Entrate", Aspetto.Entrate, _dati.Punti.Select(p => (double?)p.Entrate).ToList()),
+                    new("Uscite", Aspetto.Uscite, _dati.Punti.Select(p => (double?)p.Uscite).ToList()),
+                    new("Tendenza (netto)", "var(--mud-palette-text-secondary)", MediaMobile(net, 7).Select(v => (double?)v).ToList(), Tratteggiata: true)
+                };
+            }
+        }
+        catch (Exception ex)
+        {
+            // Traccia SEMPRE l'errore su file e mostra un messaggio, senza far cadere la schermata.
+            ContiInTasca.App.Services.CrashLogger.Scrivi("AndamentoPage.AggiornaDati", ex);
+            _errore = "Impossibile aggiornare l'andamento. Riprova.";
+            _dati = null;
+        }
+        finally { _loading = false; }
+    }
+}
