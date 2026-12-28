@@ -31,3 +31,4 @@ Un push sul ramo `prova-windows` avvia l'app su un Windows di GitHub e pubblica 
 
 ## Sincronizzazione fra i propri dispositivi
 `Sincronizzatore`: un file `.cit` in una cartella cloud scelta dal selettore del sistema. Ogni giro legge, unisce e riscrive solo se i dati sono diversi (`FotoArchivio.Impronta`). Contiene tutti i conti: non va condiviso con altri.
+Su Windows si sceglie una cartella, su Android un file (le app cloud lì non offrono la scelta di una cartella). Gira all'apertura, dopo ogni modifica e all'uscita; su Android `InvioInUscita` garantisce l'invio anche ad app chiusa. Una copia al giorno in `CartellaCopie`; tornare a una copia (`ArchivioDati.TornaA`) scrive modifiche nuove, così vince anche sugli altri dispositivi.

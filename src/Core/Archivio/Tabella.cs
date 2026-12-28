@@ -74,6 +74,20 @@ public sealed class DatiTabella<T> where T : class, IEntita<T>
         return (n, agg, el);
     }
 
+    /// <summary>Riporta la tabella al contenuto di una copia, ma come modifiche fatte adesso: così vincono anche sugli altri dispositivi.</summary>
+    public void TornaA(IEnumerable<Riga<T>> copia, Func<long> adesso)
+    {
+        var allora = new HashSet<long>();
+        foreach (var c in copia.Where(c => !c.Eliminato))
+        {
+            var k = c.Dati.Chiave(); allora.Add(k);
+            if (!Righe.TryGetValue(k, out var mia) || mia.Eliminato || Testo(mia.Dati) != Testo(c.Dati))
+                Righe[k] = new() { Dati = c.Dati.Copia(), Mod = adesso() };
+        }
+        foreach (var (k, r) in Righe)
+            if (!r.Eliminato && !allora.Contains(k)) { r.Eliminato = true; r.Mod = adesso(); }
+    }
+
     public void Seppellisci(long chiave)
     {
         if (Righe.TryGetValue(chiave, out var r) && !r.Eliminato) { r.Eliminato = true; r.Mod++; }

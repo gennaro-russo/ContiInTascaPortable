@@ -22,7 +22,7 @@ public static class MauiProgram
         b.Services.AddSingleton(s => new CustodeArchivio(Path.Combine(FileSystem.AppDataDirectory, "archivio"), s.GetRequiredService<IProtettoreChiave>()));
         b.Services.AddContiInTasca();
         b.ConfigureLifecycleEvents(l => l.AddAndroid(a => a
-            .OnStop(_ => { Servizio<Serratura>()?.InSecondoPiano(); Servizio<Sincronizzatore>()?.PrimaDiUscireAsync(); })
+            .OnStop(c => { Servizio<Serratura>()?.InSecondoPiano(); if (Servizio<Sincronizzatore>() is { DaInviare: true } s) { InvioInUscita.Programma(c); s.PrimaDiUscireAsync(); } })
             .OnResume(_ => { Servizio<Serratura>()?.InPrimoPiano(); Servizio<Sincronizzatore>()?.AlRitorno(); })));
         var app = b.Build();
         app.Services.GetRequiredService<IPiattaforma>().PulisciTemporanei();

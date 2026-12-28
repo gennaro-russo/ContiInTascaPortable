@@ -82,10 +82,19 @@ public sealed class Piattaforma : IPiattaforma
         try { Ctx.ContentResolver!.TakePersistableUriPermission(uri, ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission); }
         catch (Java.Lang.SecurityException) { throw new InvalidOperationException("Questa cartella non permette all'app di aggiornare il file. Scegline un'altra, per esempio Drive o OneDrive."); }
         var nome = "file";
-        using (var c = Ctx.ContentResolver!.Query(uri, [IOpenableColumns.DisplayName], null, null, null))
-            if (c is not null && c.MoveToFirst()) nome = c.GetString(0) ?? nome;
+        const string flags = "flags";   // DocumentsContract.Document.COLUMN_FLAGS
+        using (var c = Ctx.ContentResolver!.Query(uri, [IOpenableColumns.DisplayName, flags], null, null, null))
+            if (c is not null && c.MoveToFirst())
+            {
+                if (c.GetColumnIndex(IOpenableColumns.DisplayName) is >= 0 and var n) nome = c.GetString(n) ?? nome;
+                // Meglio saperlo subito che scoprire più tardi che le modifiche non partono.
+                if (c.GetColumnIndex(flags) is >= 0 and var i && !c.IsNull(i) && (c.GetInt(i) & (int)global::Android.Provider.DocumentContractFlags.SupportsWrite) == 0)
+                    throw new InvalidOperationException("L'app del cloud concede questo file in sola lettura, quindi non può essere sincronizzato da qui.");
+            }
         return new(uri.ToString()!, nome);
     }
+
+    public string CartellaCopie(string id) => Path.Combine(FileSystem.AppDataDirectory, "copie");
 
     internal static bool Risultato(int richiesta, Result esito, Intent? dati)
     {

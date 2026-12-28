@@ -12,11 +12,16 @@ public interface IPiattaforma
     /// <summary>«telefono» o «PC», per i testi.</summary>
     string Nome => Computer ? "PC" : "telefono";
 
-    /// <summary>Fa scegliere un file esistente, o dove crearne uno. Null se si annulla.</summary>
+    /// <summary>
+    /// Windows: fa scegliere la cartella, il nome del file è fisso. Android: un file esistente o dove crearne uno,
+    /// perché le app cloud lì non lasciano scegliere una cartella. Null se si annulla.
+    /// </summary>
     Task<FileSincro?> ScegliSincroAsync(bool nuovo, string nomeProposto);
     /// <summary>Contenuto del file; vuoto se è appena stato creato.</summary>
     Task<byte[]> LeggiSincroAsync(string id);
     Task ScriviSincroAsync(string id, byte[] dati);
+    /// <summary>Dove tenere le copie automatiche: accanto al file su Windows, nella memoria dell'app su Android.</summary>
+    string CartellaCopie(string id);
 
     string? Leggi(string chiave);
     void Scrivi(string chiave, string valore);

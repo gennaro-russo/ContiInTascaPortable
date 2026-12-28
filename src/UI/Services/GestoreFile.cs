@@ -40,16 +40,25 @@ public sealed class GestoreFile(CustodeArchivio custode, IPiattaforma piattaform
         return crea(Cifratura.ApriLocale(Cifratura.CifraLocale(f, k), k));
     }
 
-    /// <summary>Sostituisce l'archivio del telefono con quello del file (ripristino o ingresso nell'archivio di famiglia).</summary>
-    public async Task RipristinaAsync(byte[] file, string password)
+    /// <summary>
+    /// Riporta i dati a quelli del file. Se è una copia di questo stesso archivio ritorna true: le differenze valgono
+    /// come modifiche nuove e arrivano anche agli altri dispositivi. Altrimenti sostituisce tutto l'archivio.
+    /// </summary>
+    public async Task<bool> RipristinaAsync(byte[] file, string password)
     {
         var foto = await Task.Run(() => Cifratura.ApriFile(file, password));
+        if (custode.Stato == StatoArchivio.Pronto && await custode.EseguiAsync(a =>
+            {
+                if (a.ArchivioID != foto.ArchivioID) return Task.FromResult(false);
+                a.TornaA(foto); return Task.FromResult(true);
+            })) return true;
         await custode.SostituisciAsync(() =>
         {
             var a = ArchivioDati.Da(foto);
             a.Partecipa();   // numero nuovo: gli ID non si scontrano con quelli del telefono di provenienza
             return a;
         });
+        return false;
     }
 
     public async Task<(int Conti, int Movimenti, int Categorie)> ImportaServerAsync(byte[] json)

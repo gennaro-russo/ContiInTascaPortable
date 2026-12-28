@@ -195,6 +195,22 @@ public sealed class ArchivioDati
         return new EsitoUnione(e.Sum(x => x.Nuovi), e.Sum(x => x.Aggiornati), e.Sum(x => x.Eliminati), doppioni);
     }
 
+    /// <summary>
+    /// Ripristina una copia di questo stesso archivio. Le differenze diventano modifiche nuove: se si rimettessero le
+    /// date vecchie, alla prima sincronizzazione vincerebbero di nuovo i dati da cui si voleva tornare indietro.
+    /// </summary>
+    public void TornaA(FotoArchivio f)
+    {
+        if (f.Versione > 1) throw new InvalidOperationException("Il file è stato creato da una versione più recente dell'app: aggiorna l'app.");
+        if (f.ArchivioID != ArchivioID) throw new InvalidOperationException("La copia appartiene a un altro archivio.");
+        foreach (var p in f.Partecipanti) if (Partecipanti.All(x => x.Numero != p.Numero)) Partecipanti.Add(p);
+        Movimenti.TornaA(f.Movimenti, Adesso); Conti.TornaA(f.Conti, Adesso); Categorie.TornaA(f.Categorie, Adesso); Alias.TornaA(f.Alias, Adesso);
+        Tag.TornaA(f.Tag, Adesso); MovimentiTag.TornaA(f.MovimentiTag, Adesso); Regole.TornaA(f.Regole, Adesso); RegoleTag.TornaA(f.RegoleTag, Adesso);
+        Ricorrenti.TornaA(f.Ricorrenti, Adesso); Saldi.TornaA(f.Saldi, Adesso); TipologieConti.TornaA(f.TipologieConti, Adesso);
+        Banche.TornaA(f.Banche, Adesso); Persone.TornaA(f.Persone, Adesso);
+        DaSalvare = true;
+    }
+
     private static int Origine(long id) => (int)(id / IdPerDispositivo);
 
     /// <summary>Rimette in ordine i riferimenti dopo un'unione. Deterministico e ripetibile.</summary>

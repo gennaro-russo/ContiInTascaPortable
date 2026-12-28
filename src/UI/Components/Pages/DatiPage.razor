@@ -17,7 +17,8 @@
     <MudText Typo="Typo.h6">Telefono e PC allineati</MudText>
     @if (Sincro.Collegato is { } f)
     {
-        <MudText Typo="Typo.body2" Class="mb-2">File: <b>@f.Nome</b>. @(Sincro.InCorso ? "Sincronizzo…" : Sincro.Ultima is { } q ? $"Ultima volta: {q:dd/MM/yyyy HH:mm}." : "Non ancora sincronizzato.")</MudText>
+        <MudText Typo="Typo.body2" Class="mb-2">@(Piattaforma.Computer ? "Cartella" : "File"): <b style="overflow-wrap:anywhere">@f.Nome</b>. @(Sincro.InCorso ? "Sincronizzo…" : Sincro.Ultima is { } q ? $"Ultima volta: {q:dd/MM/yyyy HH:mm}." : "Non ancora sincronizzato.")</MudText>
+        <MudText Typo="Typo.body2" Class="mb-2">Sincronizzo da sola all'apertura, dopo ogni modifica e quando esci: non devi fare altro.</MudText>
         @if (Sincro.Errore is { } es)
         {
             <MudAlert Severity="Severity.Warning" Class="mb-3">@es Le modifiche restano su questo @Piattaforma.Nome: riproverò da solo.</MudAlert>
@@ -34,23 +35,49 @@
     else
     {
         <MudText Typo="Typo.body2" Class="mb-2">
-            Un file cifrato in una tua cartella Drive o OneDrive tiene allineati i <b>tuoi</b> dispositivi: l'app lo legge e lo aggiorna da sola.
-            Sul primo dispositivo crea il file, sugli altri scegli lo stesso.
+            Si imposta <b>una volta sola</b>: poi l'app sincronizza da sola all'apertura, dopo ogni modifica e all'uscita, e tiene una copia al giorno.
+            @(Piattaforma.Computer ? "Scegli una tua cartella di OneDrive o Drive: se il file c'è già lo collego, altrimenti lo creo." : "Sul PC basta scegliere la cartella. Qui Android chiede il file: se l'hai già creato dal PC, scegli «ContiInTasca-sincronizzato.cit».")
         </MudText>
         <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">Contiene <b>tutti</b> i conti: non metterlo in una cartella condivisa con altri.</MudAlert>
         <CampoPassword @bind-Valore="_ps" Etichetta="Password del file (almeno 12 caratteri)" Aiuto="La stessa su tutti i dispositivi. Annotala: senza, il file non si apre." />
         <div class="d-flex flex-wrap mt-3" style="gap:8px">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => CollegaAsync(true))" Disabled="_inCorso">Crea il file</MudButton>
-            <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="@(() => CollegaAsync(false))" Disabled="_inCorso">Il file c'è già</MudButton>
+            @if (Piattaforma.Computer)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Folder" OnClick="@(() => CollegaAsync(true))" Disabled="_inCorso">Scegli la cartella</MudButton>
+            }
+            else
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => CollegaAsync(false))" Disabled="_inCorso">Il file c'è già</MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="@(() => CollegaAsync(true))" Disabled="_inCorso">Crea il file</MudButton>
+            }
         </div>
     }
 </MudPaper>
 
+@if (Sincro.Collegato is not null)
+{
+    <MudPaper Class="pa-4 mb-3">
+        <MudText Typo="Typo.h6">Copie automatiche</MudText>
+        <MudText Typo="Typo.body2" Class="mb-2">
+            Una al giorno, @(Piattaforma.Computer ? "nella sottocartella «Copie automatiche»" : "su questo telefono"): le ultime due settimane e una al mese per un anno.
+            Servono a tornare indietro dopo un errore.
+        </MudText>
+        @if (_copie.Count == 0) { <MudText Typo="Typo.body2">La prima arriva con la prossima sincronizzazione.</MudText> }
+        else
+        {
+            <MudSelect T="Sincronizzatore.CopiaAutomatica" @bind-Value="_copia" Label="Torna a" Variant="Variant.Outlined" Margin="Margin.Dense" ToStringFunc="@(c => c is null ? "" : c.Giorno.ToString("dddd d MMMM yyyy"))">
+                @foreach (var c in _copie) { <MudSelectItem Value="c">@c.Giorno.ToString("dddd d MMMM yyyy")</MudSelectItem> }
+            </MudSelect>
+            <MudButton Class="mt-3" Variant="Variant.Outlined" Color="Color.Error" OnClick="TornaAsync" Disabled="@(_copia is null || _inCorso || Sincro.InCorso)">Torna a questa copia</MudButton>
+        }
+    </MudPaper>
+}
+
 <MudPaper Class="pa-4 mb-3">
-    <MudText Typo="Typo.h6">Salva una copia</MudText>
+    <MudText Typo="Typo.h6">Salva una copia a mano</MudText>
     <MudText Typo="Typo.body2" Class="mb-2">
-        Crea un file con tutto l'archivio, cifrato con una password. Tienilo da parte come backup: la sincronizzazione non lo sostituisce, perché propaga anche le eliminazioni fatte per sbaglio.
-        @if (Gestore.UltimoBackup is { } u) { <span>Ultimo: <b>@u.ToString("dd/MM/yyyy HH:mm")</b>.</span> } else { <b>Non hai ancora fatto un backup.</b> }
+        Crea un file con tutto l'archivio, cifrato con una password. @(Sincro.Collegato is null ? "Tienilo da parte come backup." : "Con la sincronizzazione attiva è facoltativo.")@(" ")
+        @if (Gestore.UltimoBackup is { } u) { <span>Ultimo: <b>@u.ToString("dd/MM/yyyy HH:mm")</b>.</span> } else if (Sincro.Collegato is null) { <b>Non hai ancora fatto un backup.</b> }
     </MudText>
     @if (_chiedi)
     {
@@ -87,7 +114,7 @@
 
 <MudPaper Class="pa-4 mb-3">
     <MudText Typo="Typo.h6">Ripristina un backup</MudText>
-    <MudText Typo="Typo.body2" Class="mb-3"><b>Sostituisce</b> tutto quello che c'è su questo @Piattaforma.Nome con il contenuto del file.</MudText>
+    <MudText Typo="Typo.body2" Class="mb-3"><b>Sostituisce</b> tutto quello che c'è su questo @Piattaforma.Nome con il contenuto del file. Se la sincronizzazione è attiva, vale anche per gli altri tuoi dispositivi.</MudText>
     @if (!_ripristina)
     {
         <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="@(() => _ripristina = true)">Sostituisci i dati…</MudButton>
@@ -104,16 +131,30 @@
     private (string, byte[])? _ricevuto;
 
     private string? _ps;
+    private IReadOnlyList<Sincronizzatore.CopiaAutomatica> _copie = [];
+    private Sincronizzatore.CopiaAutomatica? _copia;
 
-    protected override void OnInitialized() { _ricevuto = Posta.Ritira(); Sincro.Cambiato += Ridisegna; }
-    private void Ridisegna() => InvokeAsync(StateHasChanged);
+    protected override void OnInitialized() { _ricevuto = Posta.Ritira(); Sincro.Cambiato += Ridisegna; _copie = Sincro.Copie(); }
+    private void Ridisegna() => InvokeAsync(() => { if (!Sincro.InCorso) _copie = Sincro.Copie(); StateHasChanged(); });
     public void Dispose() => Sincro.Cambiato -= Ridisegna;
 
     private async Task CollegaAsync(bool nuovo)
     {
         _errore = nuovo ? Cifratura.ControllaPassword(_ps) : string.IsNullOrEmpty(_ps) ? "Scrivi la password del file." : null;
         if (_errore is not null) return;
-        await ProvaAsync(async () => { if (await Sincro.CollegaAsync(nuovo, _ps!)) { _ps = null; Snack.Add("File collegato e sincronizzato.", Severity.Success); } });
+        await ProvaAsync(async () => { if (await Sincro.CollegaAsync(nuovo, _ps!, ChiediSostituzioneAsync)) { _ps = null; Snack.Add("File collegato e sincronizzato.", Severity.Success); } });
+    }
+
+    // Capita se i dati del server sono stati importati separatamente su due dispositivi.
+    private async Task<bool> ChiediSostituzioneAsync() => await Dialog.ShowMessageBox("Dati diversi",
+        $"Il file contiene un archivio diverso da quello di questo {Piattaforma.Nome}. I due non si possono unire. Vuoi usare qui i dati del file? Quelli che hai ora su questo {Piattaforma.Nome} vengono sostituiti.",
+        yesText: "Usa i dati del file", cancelText: "Annulla") == true;
+
+    private async Task TornaAsync()
+    {
+        if (_copia is not { } c) return;
+        if (await Dialog.ShowMessageBox("Torna indietro", $"Tutti i dati tornano com'erano il {c.Giorno:dd/MM/yyyy}, su tutti i tuoi dispositivi. Quello che hai aggiunto dopo viene tolto.", yesText: "Torna indietro", cancelText: "Annulla") != true) return;
+        await ProvaAsync(async () => { await Sincro.RipristinaCopiaAsync(c); _copia = null; Snack.Add($"Dati riportati al {c.Giorno:dd/MM/yyyy}.", Severity.Success); });
     }
 
     private async Task RiscriviAsync()
@@ -143,8 +184,12 @@
 
     private Task RipristinaAsync((byte[] File, string Password) x) => ProvaAsync(async () =>
     {
-        await Gestore.RipristinaAsync(x.File, x.Password);
-        Snack.Add("Dati sostituiti.", Severity.Success);
+        await Sincro.SincronizzaAsync();   // così tornano indietro anche le modifiche fatte altrove
+        bool stesso = await Gestore.RipristinaAsync(x.File, x.Password);
+        // Un archivio diverso non può usare il file sincronizzato di quello vecchio.
+        bool scollegato = !stesso && Sincro.Collegato is not null;
+        if (scollegato) Sincro.Scollega();
+        Snack.Add(scollegato ? "Dati sostituiti. È un altro archivio: ricollega la sincronizzazione." : "Dati sostituiti.", scollegato ? Severity.Warning : Severity.Success);
         Nav.NavigateTo("");
     });
 

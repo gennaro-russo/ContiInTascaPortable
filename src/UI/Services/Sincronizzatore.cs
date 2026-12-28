@@ -11,6 +11,7 @@ namespace ContiInTasca.App.Services;
 /// </summary>
 public sealed class Sincronizzatore : IDisposable
 {
+    public const string NomeFile = "ContiInTasca-sincronizzato.cit";
     private const string KId = "sincro_id", KNome = "sincro_nome", KPwd = "sincro_pwd", KUltima = "sincro_ultima";
     private readonly CustodeArchivio _custode; private readonly IPiattaforma _p; private readonly IProtettoreChiave _prot; private readonly GestoreFile _gestore;
     private readonly SemaphoreSlim _turno = new(1, 1);
@@ -37,17 +38,18 @@ public sealed class Sincronizzatore : IDisposable
     /// Crea il file o si collega a uno che esiste. Su un dispositivo ancora vuoto prende l'archivio dal file.
     /// False se si annulla la scelta.
     /// </summary>
-    public async Task<bool> CollegaAsync(bool nuovo, string password)
+    /// <param name="altroArchivio">Il file contiene un altro archivio: true per usarlo al posto dei dati di questo dispositivo.</param>
+    public async Task<bool> CollegaAsync(bool nuovo, string password, Func<Task<bool>>? altroArchivio = null)
     {
         if (nuovo && Cifratura.ControllaPassword(password) is { } e) throw new InvalidOperationException(e);
-        if (await _p.ScegliSincroAsync(nuovo, "ContiInTasca-sincronizzato.cit") is not { } f) return false;
+        if (await _p.ScegliSincroAsync(nuovo, NomeFile) is not { } f) return false;
         await _turno.WaitAsync();
         try
         {
             var dati = await _p.LeggiSincroAsync(f.Id);
             if (dati.Length == 0)
             {
-                if (!nuovo) throw new InvalidOperationException("Il file è vuoto. Aspetta che l'altro dispositivo finisca di caricarlo, poi riprova.");
+                if (!nuovo) throw new InvalidOperationException(_p.Computer ? $"In questa cartella non c'è ancora «{NomeFile}». Crealo prima sull'altro dispositivo, o aspetta che OneDrive finisca di scaricarlo." : "Il file è vuoto. Aspetta che l'altro dispositivo finisca di caricarlo, poi riprova.");
             }
             else
             {
@@ -55,7 +57,11 @@ public sealed class Sincronizzatore : IDisposable
                 var foto = await Task.Run(() => Cifratura.ApriFile(dati, password));
                 if (_custode.Stato != StatoArchivio.Pronto) await _gestore.RipristinaAsync(dati, password);
                 else if (foto.ArchivioID != await _custode.EseguiAsync(a => Task.FromResult(a.ArchivioID)))
-                    throw new InvalidOperationException($"Il file appartiene a un altro archivio. Se vuoi usare i dati del file al posto di quelli di questo {_p.Nome}, scegli «Ripristina un backup», poi ricollegalo.");
+                {
+                    if (altroArchivio is null) throw new InvalidOperationException("Il file appartiene a un altro archivio.");
+                    if (!await altroArchivio()) return false;
+                    await _gestore.RipristinaAsync(dati, password);
+                }
             }
             _p.Scrivi(KPwd, Convert.ToBase64String(_prot.Proteggi(Encoding.UTF8.GetBytes(password))));
             _p.Scrivi(KNome, f.Nome); _p.Scrivi(KUltima, ""); _p.Scrivi(KId, f.Id);
@@ -82,8 +88,18 @@ public sealed class Sincronizzatore : IDisposable
     }
 
     /// <summary>Uscendo si inviano subito le modifiche in attesa.</summary>
-    public Task PrimaDiUscireAsync() => _daInviare ? SincronizzaAsync() : Task.CompletedTask;
-    public bool DaInviare => _daInviare && Collegato is not null;
+    public Task PrimaDiUscireAsync() => DaInviare ? SincronizzaAsync() : Task.CompletedTask;
+    /// <summary>Anche un giro in corso conta: chiudendo a metà, le modifiche partirebbero solo alla prossima apertura.</summary>
+    public bool DaInviare => (_daInviare || InCorso) && Collegato is not null;
+
+    /// <summary>Invio in secondo piano (Android): l'app può essere stata chiusa, quindi si riapre l'archivio. True se è andato.</summary>
+    public async Task<bool> InSecondoPianoAsync()
+    {
+        if (Collegato is null) return true;
+        await _custode.CaricaAsync();
+        await SincronizzaAsync();
+        return Errore is null;
+    }
 
     private void DatiCambiati()
     {
@@ -128,6 +144,7 @@ public sealed class Sincronizzatore : IDisposable
                 return Task.FromResult((i, i == nelFile ? null : Cifratura.CifraFile(foto, pwd)));
             });
             if (bytes is not null) await _p.ScriviSincroAsync(f.Id, bytes);
+            await Task.Run(() => CopiaDelGiorno(f.Id, bytes ?? dati));
             _p.Scrivi(KUltima, DateTime.UtcNow.Ticks.ToString());
             Errore = null; Illeggibile = false;
         }
@@ -138,6 +155,52 @@ public sealed class Sincronizzatore : IDisposable
             else { CrashLogger.Scrivi("Sincronizza", ex); Errore = "Sincronizzazione non riuscita."; }
         }
         finally { InCorso = false; _turno.Release(); Cambiato?.Invoke(); }
+    }
+
+    // ── Copie automatiche: una al giorno, per tornare indietro dopo un errore che la sincronizzazione ha già propagato. ──
+    private const string Prefisso = "ContiInTasca-copia-";
+    private const int Giorni = 14, Mesi = 12;
+
+    public sealed record CopiaAutomatica(DateTime Giorno, string Percorso);
+
+    public IReadOnlyList<CopiaAutomatica> Copie()
+    {
+        if (Collegato is not { } f) return [];
+        try { return Elenco(_p.CartellaCopie(f.Id)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    private static List<CopiaAutomatica> Elenco(string cartella) => !Directory.Exists(cartella) ? [] :
+        Directory.EnumerateFiles(cartella, Prefisso + "*.cit")
+            .Select(p => (p, ok: DateTime.TryParseExact(Path.GetFileNameWithoutExtension(p)[Prefisso.Length..], "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var g), g))
+            .Where(x => x.ok).Select(x => new CopiaAutomatica(x.g, x.p)).OrderByDescending(c => c.Giorno).ToList();
+
+    private void CopiaDelGiorno(string id, byte[] dati)
+    {
+        try
+        {
+            var cartella = Directory.CreateDirectory(_p.CartellaCopie(id)).FullName;
+            var file = Path.Combine(cartella, $"{Prefisso}{DateTime.Now:yyyy-MM-dd}.cit");
+            if (File.Exists(file)) return;
+            File.WriteAllBytes(file + ".tmp", dati); File.Move(file + ".tmp", file, true);
+            // Restano le ultime due settimane e la prima copia di ogni mese dell'ultimo anno. Si toccano solo i file creati da qui.
+            var tutte = Elenco(cartella);
+            var tieni = tutte.Take(Giorni).Concat(tutte.GroupBy(c => (c.Giorno.Year, c.Giorno.Month)).Select(g => g.Last()).Take(Mesi)).ToHashSet();
+            foreach (var c in tutte.Where(c => !tieni.Contains(c))) File.Delete(c.Percorso);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { CrashLogger.Scrivi("Copia automatica", ex); }
+    }
+
+    public async Task RipristinaCopiaAsync(CopiaAutomatica c)
+    {
+        byte[] dati;
+        try { dati = await File.ReadAllBytesAsync(c.Percorso); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new InvalidOperationException("Non riesco a leggere la copia. Riprova fra poco.", ex); }
+        // Prima si riceve tutto dagli altri: una modifica ancora sconosciuta qui sopravviverebbe al ritorno indietro.
+        await SincronizzaAsync();
+        if (Errore is { } e) throw new InvalidOperationException("Prima di tornare indietro devo sincronizzare. " + e);
+        await _gestore.RipristinaAsync(dati, Encoding.UTF8.GetString(_prot.Apri(Convert.FromBase64String(_p.Leggi(KPwd)!))));
+        await SincronizzaAsync();
     }
 
     private Task<string> ImprontaAsync() => _custode.EseguiAsync(a => Task.FromResult(a.Fotografa().Impronta()));

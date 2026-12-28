@@ -23,6 +23,7 @@ public sealed class Finta : IPiattaforma
     public Dictionary<string, string> P = new(); public (string Nome, byte[] Dati) Ultimo; public bool Ok = true;
     public string Versione => "t"; public string? Leggi(string k) => P.GetValueOrDefault(k); public void Scrivi(string k, string v) => P[k] = v;
     public Task<bool> CondividiAsync(string n, byte[] d, string t) { Ultimo = (n, d); return Task.FromResult(true); }
+    public string Copie = Path.Combine(Path.GetTempPath(), "cit-copie-" + Guid.NewGuid()); public string CartellaCopie(string id) => Copie;
     public bool Computer => false; public Nuvola? Nuvola; public int Scritture;
     public Task<FileSincro?> ScegliSincroAsync(bool nuovo, string n) => Task.FromResult<FileSincro?>(new("id", n));
     public Task<byte[]> LeggiSincroAsync(string id) => Nuvola!.SenzaRete ? throw new InvalidOperationException("senza rete") : Task.FromResult(Nuvola.File.ToArray());

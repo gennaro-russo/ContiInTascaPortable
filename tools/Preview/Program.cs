@@ -26,6 +26,7 @@ sealed class PiattaformaFinta(bool pc) : IPiattaforma
     public bool Computer => pc;
     public Task<FileSincro?> ScegliSincroAsync(bool nuovo, string n) => Task.FromResult<FileSincro?>(new("/tmp/cit-sincro.cit", n));
     public Task<byte[]> LeggiSincroAsync(string id) => Task.FromResult(File.Exists(id) ? File.ReadAllBytes(id) : []);
+    public string CartellaCopie(string id) => "/tmp/cit-copie";
     public Task ScriviSincroAsync(string id, byte[] d) { File.WriteAllBytes(id, d); return Task.CompletedTask; }
     public Task<bool> CondividiAsync(string n, byte[] d, string t) { Directory.CreateDirectory("/tmp/cit-condivisi"); File.WriteAllBytes("/tmp/cit-condivisi/" + n, d); return Task.FromResult(true); }
     public void PulisciTemporanei() { }

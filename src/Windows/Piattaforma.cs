@@ -77,11 +77,13 @@ public sealed class Piattaforma : IPiattaforma
 #else
     public Task<FileSincro?> ScegliSincroAsync(bool nuovo, string nomeProposto) => SuFinestra<FileSincro?>(f =>
     {
-        using FileDialog d = nuovo ? new SaveFileDialog { FileName = nomeProposto, OverwritePrompt = false } : new OpenFileDialog();
-        d.Title = nuovo ? "Dove creo il file sincronizzato?" : "Scegli il file sincronizzato"; d.Filter = Filtro(".cit");
-        return d.ShowDialog(f) == DialogResult.OK ? new FileSincro(d.FileName, Path.GetFileName(d.FileName)) : null;
+        using var d = new FolderBrowserDialog { Description = "Scegli la cartella di OneDrive o Drive per ContiInTasca", UseDescriptionForTitle = true, ShowNewFolderButton = true };
+        if (Environment.GetEnvironmentVariable("OneDrive") is { Length: > 0 } od && Directory.Exists(od)) d.InitialDirectory = od;
+        return d.ShowDialog(f) == DialogResult.OK ? new FileSincro(Path.Combine(d.SelectedPath, nomeProposto), d.SelectedPath) : null;
     });
 #endif
+
+    public string CartellaCopie(string id) => Path.Combine(Path.GetDirectoryName(id)!, "Copie automatiche");
 
     public Task<byte[]> LeggiSincroAsync(string id) => SuFile(() =>
     {

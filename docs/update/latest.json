@@ -1,8 +1,8 @@
 {
-  "versione": "1.1.0",
-  "build": 3,
-  "note": "Sincronizzazione con il PC tramite un file cifrato in Drive o OneDrive. C'è anche la versione per Windows.",
-  "url": "https://raw.githubusercontent.com/gennaro-russo/ContiInTascaPortable/main/docs/update/ContiInTascaPortable-1.1.0.apk",
-  "sha256": "91ee6fcd0ab877fb6c87879a6b5c0de515a9a47324d6e8552d29d217eedf2b36",
-  "dimensione": 41518392
+  "versione": "1.2.0",
+  "build": 4,
+  "note": "Sincronizzazione automatica all'apertura e all'uscita, e una copia al giorno. Si imposta una volta sola.",
+  "url": "https://raw.githubusercontent.com/gennaro-russo/ContiInTascaPortable/main/docs/update/ContiInTascaPortable-1.2.0.apk",
+  "sha256": "3af12f85a244b5059ba33b2ab0c5b9d71bc3fa66d051d64c47cf260cb50c3fbd",
+  "dimensione": 41212227
 }

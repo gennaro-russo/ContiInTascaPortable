@@ -93,6 +93,8 @@ public class SincroTests
         await altro.G.NuovoAsync();
         await FluentActions.Awaiting(() => sa.CollegaAsync(true, Pwd)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*altro archivio*");
         n.File.Should().Equal(prima);
+        (await sa.CollegaAsync(true, Pwd, () => Task.FromResult(false))).Should().BeFalse(); n.File.Should().Equal(prima); (await Causali(altro)).Should().BeEmpty();
+        (await sa.CollegaAsync(true, Pwd, () => Task.FromResult(true))).Should().BeTrue(); (await Causali(altro)).Should().Equal("uno");
     }
 
     [Fact]
@@ -103,6 +105,44 @@ public class SincroTests
         await Spesa(t, conto, 5, "automatica"); await Task.Delay(3000);
         Cifratura.ApriFile(n.File, Pwd).Movimenti.Should().Contain(m => m.Dati.Movimento == "automatica");
         t.Piatt.Scritture.Should().Be(prima + 1);
+    }
+
+    [Fact]
+    public async Task Tornando_a_una_copia_vale_anche_per_l_altro_dispositivo()
+    {
+        var (tel, st, pc, sp, _, conto) = await Coppia();
+        var copia = st.Copie().Should().ContainSingle().Subject; copia.Giorno.Should().Be(DateTime.Today);
+        await tel.Mov.EliminaAsync(await tel.Vedi(a => a.Movimenti.Vive().Single().MovimentoID));   // errore…
+        await Spesa(pc, conto, 9, "dopo la copia"); await st.SincronizzaAsync(); await sp.SincronizzaAsync();
+        (await Causali(pc)).Should().Equal("dopo la copia");
+        await st.RipristinaCopiaAsync(copia); await sp.SincronizzaAsync(); await st.SincronizzaAsync();
+        (await Causali(tel)).Should().Equal("uno"); (await Causali(pc)).Should().Equal("uno");
+        (await tel.Impronta()).Should().Be(await pc.Impronta());
+        await Spesa(pc, conto, 4, "si continua"); await sp.SincronizzaAsync(); await st.SincronizzaAsync();
+        (await Causali(tel)).Should().Equal("si continua", "uno");
+    }
+
+    [Fact]
+    public async Task Le_copie_vecchie_si_sfoltiscono_e_gli_altri_file_non_si_toccano()
+    {
+        var n = new Nuvola(); var t = new Telefono(); await t.G.NuovoAsync(); Directory.CreateDirectory(t.Piatt.Copie);
+        for (int i = 1; i <= 500; i++) File.WriteAllText(Path.Combine(t.Piatt.Copie, $"ContiInTasca-copia-{DateTime.Today.AddDays(-i):yyyy-MM-dd}.cit"), "x");
+        var altri = new[] { "mio.cit", "ContiInTasca-copia-vacanze.cit", "ContiInTasca-2026-01-01-1000.cit" };
+        foreach (var a in altri) File.WriteAllText(Path.Combine(t.Piatt.Copie, a), "x");
+        var s = S(t, n); await s.CollegaAsync(true, Pwd);
+        var c = s.Copie(); c.Count.Should().BeInRange(24, 26); c.Take(14).Select(x => x.Giorno).Should().Equal(Enumerable.Range(0, 14).Select(i => DateTime.Today.AddDays(-i)));
+        c[^1].Giorno.Should().BeAfter(DateTime.Today.AddMonths(-13));
+        foreach (var a in altri) File.Exists(Path.Combine(t.Piatt.Copie, a)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Invio_in_secondo_piano_funziona_ad_app_chiusa()
+    {
+        var (tel, _, pc, sp, n, conto) = await Coppia();
+        await Spesa(tel, conto, 7, "uscendo"); tel.Riapri();   // app chiusa prima dell'invio
+        tel.C.Stato.Should().Be(StatoArchivio.Assente);
+        (await S(tel, n).InSecondoPianoAsync()).Should().BeTrue();
+        await sp.SincronizzaAsync(); (await Causali(pc)).Should().Contain("uscendo");
     }
 
     [Fact]
