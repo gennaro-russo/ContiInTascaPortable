@@ -1,0 +1,35 @@
+# Avvia l'app su un Windows vero e la usa, con dati inventati.
+# Parte solo dal ramo prova-windows; esiti e schermate vanno nel ramo esito-windows.
+name: Prova Windows
+on:
+  push:
+    branches: [prova-windows]
+permissions:
+  contents: write
+jobs:
+  prova:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GH: ${{ github.token }}
+    steps:
+      # Senza actions/checkout: il repository usa hash SHA-256, che non tutte le versioni gestiscono.
+      - shell: bash
+        run: git clone -q --depth 1 -b prova-windows https://github.com/${{ github.repository }}.git r
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - shell: bash
+        working-directory: r
+        run: |
+          mkdir -p /c/esito
+          dotnet publish src/Windows -c Release -p:Autoprova=true -o /c/prova > /c/esito/build.txt 2>&1 || true
+          pip install -q playwright pillow pywinauto
+          PYTHONUTF8=1 python tests/windows/prova.py > /c/esito/esito.txt 2>&1 || true
+          cat /c/esito/esito.txt
+      - shell: bash
+        if: always()
+        run: |
+          mkdir e && cd e && git init -q --object-format=sha256 -b esito-windows
+          cp -r /c/esito/* . && git add -A
+          git -c user.name=prova -c user.email=prova@users.noreply.github.com commit -qm "Esito"
+          git push -qf https://x-access-token:$GH@github.com/${{ github.repository }}.git esito-windows

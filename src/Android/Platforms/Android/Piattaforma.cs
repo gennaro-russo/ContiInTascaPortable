@@ -58,10 +58,65 @@ public sealed class Piattaforma : IPiattaforma
     private static string Condivisi => Path.Combine(Ctx.CacheDir!.AbsolutePath, "condivisi");
 
     public string Versione => $"{AppInfo.Current.VersionString} ({AppInfo.Current.BuildString})";
+    public bool Computer => false;
     public string? Leggi(string k) => Preferences.Default.Get<string?>(k, null);
     public void Scrivi(string k, string v) => Preferences.Default.Set(k, v);
 
-    public async Task CondividiAsync(string nome, byte[] dati, string titolo)
+    // ── File di sincronizzazione: selettore di Android, con permesso che resta dopo il riavvio. Nessun accesso a Google o Microsoft. ──
+    private const int RichiestaFile = 7301;
+    private static TaskCompletionSource<global::Android.Net.Uri?>? _scelta;
+
+    public async Task<FileSincro?> ScegliSincroAsync(bool nuovo, string nomeProposto)
+    {
+        _scelta?.TrySetResult(null);
+        var t = _scelta = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await MainThread.InvokeOnMainThreadAsync(() =>
+        {
+            var i = new Intent(nuovo ? Intent.ActionCreateDocument : Intent.ActionOpenDocument);
+            i.AddCategory(Intent.CategoryOpenable); i.SetType(nuovo ? "application/octet-stream" : "*/*");
+            if (nuovo) i.PutExtra(Intent.ExtraTitle, nomeProposto);
+            i.AddFlags(ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission | ActivityFlags.GrantPersistableUriPermission);
+            Platform.CurrentActivity!.StartActivityForResult(i, RichiestaFile);
+        });
+        if (await t.Task is not { } uri) return null;
+        try { Ctx.ContentResolver!.TakePersistableUriPermission(uri, ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission); }
+        catch (Java.Lang.SecurityException) { throw new InvalidOperationException("Questa cartella non permette all'app di aggiornare il file. Scegline un'altra, per esempio Drive o OneDrive."); }
+        var nome = "file";
+        using (var c = Ctx.ContentResolver!.Query(uri, [IOpenableColumns.DisplayName], null, null, null))
+            if (c is not null && c.MoveToFirst()) nome = c.GetString(0) ?? nome;
+        return new(uri.ToString()!, nome);
+    }
+
+    internal static bool Risultato(int richiesta, Result esito, Intent? dati)
+    {
+        if (richiesta != RichiestaFile) return false;
+        _scelta?.TrySetResult(esito == Result.Ok ? dati?.Data : null);
+        return true;
+    }
+
+    public Task<byte[]> LeggiSincroAsync(string id) => SuFile(() =>
+    {
+        using var s = Ctx.ContentResolver!.OpenInputStream(global::Android.Net.Uri.Parse(id)!) ?? throw new IOException();
+        using var ms = new MemoryStream(); s.CopyTo(ms); return ms.ToArray();
+    });
+
+    public Task ScriviSincroAsync(string id, byte[] dati) => SuFile(() =>
+    {
+        // «wt» svuota il file prima di scrivere: senza, un file più corto lascerebbe in coda i byte vecchi.
+        using var s = Ctx.ContentResolver!.OpenOutputStream(global::Android.Net.Uri.Parse(id)!, "wt") ?? throw new IOException();
+        s.Write(dati, 0, dati.Length); s.Flush(); return true;
+    });
+
+    private static Task<R> SuFile<R>(Func<R> op) => Task.Run(() =>
+    {
+        try { return op(); }
+        catch (Java.Lang.SecurityException) { throw new InvalidOperationException("Android non permette più di usare il file: ricollegalo."); }
+        catch (Java.IO.FileNotFoundException) { throw new InvalidOperationException("Il file non è raggiungibile. Controlla la connessione, o se è stato spostato o cancellato."); }
+        catch (Exception ex) when (ex is IOException or Java.IO.IOException or UnauthorizedAccessException or Java.Lang.IllegalStateException)
+        { throw new InvalidOperationException("Non riesco a usare il file adesso. Controlla la connessione."); }
+    });
+
+    public async Task<bool> CondividiAsync(string nome, byte[] dati, string titolo)
     {
         PulisciTemporanei();
         Directory.CreateDirectory(Condivisi);
@@ -77,6 +132,7 @@ public sealed class Piattaforma : IPiattaforma
             i.AddFlags(ActivityFlags.GrantReadUriPermission);
             Platform.CurrentActivity!.StartActivity(Intent.CreateChooser(i, titolo));
         });
+        return true;
     }
 
     public void PulisciTemporanei()

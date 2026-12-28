@@ -9,10 +9,10 @@
 
 <MudPaper Class="pa-4 mb-3" Elevation="0">
     <MudText Typo="Typo.h6">Blocco</MudText>
-    <MudSwitch T="bool" Value="Serratura.Attivo" ValueChanged="BloccoAsync" Color="Color.Primary" Label="Chiedi impronta o PIN per aprire" />
+    <MudSwitch T="bool" Value="Serratura.Attivo" ValueChanged="BloccoAsync" Color="Color.Primary" Label="@(Piattaforma.Computer ? "Chiedi Windows Hello (PIN, volto o impronta) per aprire" : "Chiedi impronta o PIN per aprire")" />
     @if (Serratura.Attivo)
     {
-        <MudSelect T="int" Value="Serratura.Secondi" ValueChanged="@(v => Serratura.Secondi = v)" Label="Blocca quando esco dall'app" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
+        <MudSelect T="int" Value="Serratura.Secondi" ValueChanged="@(v => Serratura.Secondi = v)" Label="@(Piattaforma.Computer ? "Blocca quando riduco la finestra a icona" : "Blocca quando esco dall'app")" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
             <MudSelectItem T="int" Value="0">Subito</MudSelectItem>
             <MudSelectItem T="int" Value="60">Dopo 1 minuto</MudSelectItem>
             <MudSelectItem T="int" Value="300">Dopo 5 minuti</MudSelectItem>
@@ -39,7 +39,7 @@
     @if (Piattaforma.PuoAggiornare)
     {
         <MudSwitch T="bool" Value="Aggiornamento.Automatico" ValueChanged="@(v => Aggiornamento.Automatico = v)" Color="Color.Primary" Label="Controlla da solo all'apertura" />
-        <MudText Typo="Typo.caption" Class="d-block mb-2">È l'unico collegamento a Internet dell'app: scarica la versione da GitHub e non invia nessun dato.</MudText>
+        <MudText Typo="Typo.caption" Class="d-block mb-2">L'app si collega a Internet solo per questo: scarica la versione da GitHub e non invia nessun dato.</MudText>
         @if (Aggiornamento.Disponibile is { } n)
         {
             <MudAlert Severity="Severity.Info" Class="mb-2">È disponibile la versione <b>@n.Versione</b>. @n.Note</MudAlert>
@@ -54,7 +54,7 @@
 <MudPaper Class="pa-4 mb-3" Elevation="0">
     <MudText Typo="Typo.h6">Registro errori</MudText>
     <MudText Typo="Typo.body2" Class="mb-2">Contiene solo il tipo di errore e il punto del programma, senza movimenti né importi.</MudText>
-    <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="LogAsync">Condividi il registro</MudButton>
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="LogAsync">@(Piattaforma.Computer ? "Salva il registro" : "Condividi il registro")</MudButton>
 </MudPaper>
 
 @code {

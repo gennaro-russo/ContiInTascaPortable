@@ -29,6 +29,20 @@ public sealed class FotoArchivio
     public List<Riga<CntContiTipologie>> TipologieConti { get; set; } = new();
     public List<Riga<CntBanche>> Banche { get; set; } = new();
     public List<Riga<AnaPersone>> Persone { get; set; } = new();
+
+    /// <summary>Impronta dei soli dati (non di quale dispositivo ha scritto il file): uguale = niente da sincronizzare.</summary>
+    public string Impronta()
+    {
+        static List<Riga<T>> O<T>(List<Riga<T>> l) where T : class, IEntita<T> => l.OrderBy(r => r.Dati.Chiave()).ToList();
+        var f = new FotoArchivio
+        {
+            ArchivioID = ArchivioID, Partecipanti = Partecipanti.OrderBy(p => p.Numero).ToList(),
+            Movimenti = O(Movimenti), Conti = O(Conti), Categorie = O(Categorie), Alias = O(Alias), Tag = O(Tag), MovimentiTag = O(MovimentiTag),
+            Regole = O(Regole), RegoleTag = O(RegoleTag), Ricorrenti = O(Ricorrenti), Saldi = O(Saldi),
+            TipologieConti = O(TipologieConti), Banche = O(Banche), Persone = O(Persone)
+        };
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(f, ArchivioJson.Default.FotoArchivio)));
+    }
 }
 
 [JsonSourceGenerationOptions(Converters = [typeof(DataSemplice)])]
@@ -159,13 +173,13 @@ public sealed class ArchivioDati
     {
         if (f.Versione > 1) throw new InvalidOperationException("Il file è stato creato da una versione più recente dell'app: aggiorna l'app.");
         if (f.ArchivioID != ArchivioID)
-            throw new InvalidOperationException("Il file appartiene a un altro archivio. Per usarlo su questo telefono scegli «Ripristina o entra nell'archivio di famiglia».");
+            throw new InvalidOperationException("Il file appartiene a un altro archivio. Per usarlo qui scegli «Ripristina un backup».");
         foreach (var p in f.Partecipanti)
         {
             var mio = Partecipanti.FirstOrDefault(x => x.Numero == p.Numero);
             if (mio is null) Partecipanti.Add(p);
             else if (mio.Guid != p.Guid)
-                throw new InvalidOperationException("I due telefoni usano lo stesso numero interno. Su uno dei due apri il file più recente con «Ripristina o entra nell'archivio di famiglia» e riprova.");
+                throw new InvalidOperationException("I due dispositivi usano lo stesso numero interno. Su uno dei due apri il file più recente con «Ripristina un backup» e riprova.");
         }
 
         var e = new[]

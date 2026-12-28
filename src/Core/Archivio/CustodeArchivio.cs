@@ -121,7 +121,7 @@ public sealed class CustodeArchivio
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _dati = ArchivioDati.Da(Cifratura.ApriLocale(File.ReadAllBytes(_file), _chiave!));
-            throw new InvalidOperationException("Non riesco a salvare: forse lo spazio sul telefono è finito. La modifica non è stata registrata.", ex);
+            throw new InvalidOperationException("Non riesco a salvare: forse lo spazio è finito. La modifica non è stata registrata.", ex);
         }
     }
 

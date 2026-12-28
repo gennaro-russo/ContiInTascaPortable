@@ -1,8 +1,8 @@
 {
-  "versione": "1.0.1",
-  "build": 2,
-  "note": "Legge il nuovo Excel di ING (movements_….xlsx), senza duplicare i movimenti già importati. Parole chiave proposte più precise.",
-  "url": "https://raw.githubusercontent.com/gennaro-russo/ContiInTascaPortable/main/docs/update/ContiInTascaPortable-1.0.1.apk",
-  "sha256": "aa3bb6ccd7c6f513eea7bcd2035f0b3c73202387dd48b64d935371eb164e5693",
-  "dimensione": 41146691
+  "versione": "1.1.0",
+  "build": 3,
+  "note": "Sincronizzazione con il PC tramite un file cifrato in Drive o OneDrive. C'è anche la versione per Windows.",
+  "url": "https://raw.githubusercontent.com/gennaro-russo/ContiInTascaPortable/main/docs/update/ContiInTascaPortable-1.1.0.apk",
+  "sha256": "91ee6fcd0ab877fb6c87879a6b5c0de515a9a47324d6e8552d29d217eedf2b36",
+  "dimensione": 41518392
 }

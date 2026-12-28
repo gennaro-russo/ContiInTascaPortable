@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <!-- Permette di compilarla anche da Linux. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RootNamespace>ContiInTasca.Windows</RootNamespace>
+    <AssemblyName>ContiInTascaPortable</AssemblyName>
+    <Product>ContiInTasca Portable</Product>
+    <AssemblyTitle>ContiInTasca Portable</AssemblyTitle>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCssItems>false</EnableDefaultCssItems>
+    <ApplicationIcon>icona.ico</ApplicationIcon>
+    <SatelliteResourceLanguages>it</SatelliteResourceLanguages>
+    <!-- Il quarto numero è la build usata dagli aggiornamenti: deve crescere a ogni rilascio, come ApplicationVersion su Android. -->
+    <Version>1.1.0</Version>
+    <FileVersion>1.1.0.3</FileVersion>
+    <AssemblyVersion>1.1.0.3</AssemblyVersion>
+    <!-- Un solo exe, senza installare .NET. -->
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <PublishDocumentationFiles>false</PublishDocumentationFiles>
+    <!-- WebView2 porta con sé anche la parte WPF, che qui non si usa. -->
+    <NoWarn>$(NoWarn);MSB3277</NoWarn>
+    <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB3277</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+  <!-- Solo per la prova automatica (tests/windows): sostituisce le finestre di Windows, che uno script non può comandare. Mai nelle versioni distribuite. -->
+  <PropertyGroup Condition="'$(Autoprova)' == 'true'"><DefineConstants>$(DefineConstants);AUTOPROVA</DefineConstants></PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="icona.ico" LogicalName="icona.ico" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.WindowsForms" Version="10.0.0" />
+    <ProjectReference Include="../UI/UI.csproj" />
+  </ItemGroup>
+</Project>

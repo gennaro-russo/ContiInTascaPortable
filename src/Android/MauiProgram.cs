@@ -18,11 +18,12 @@ public static class MauiProgram
         b.Services.AddMauiBlazorWebView();
         b.Services.AddSingleton<IPiattaforma, Piattaforma>();
         b.Services.AddSingleton(new BuildInstallata(int.Parse(AppInfo.Current.BuildString, CultureInfo.InvariantCulture)));
-        b.Services.AddSingleton(_ => new CustodeArchivio(Path.Combine(FileSystem.AppDataDirectory, "archivio"), new ProtettoreKeystore()));
+        b.Services.AddSingleton<IProtettoreChiave, ProtettoreKeystore>();
+        b.Services.AddSingleton(s => new CustodeArchivio(Path.Combine(FileSystem.AppDataDirectory, "archivio"), s.GetRequiredService<IProtettoreChiave>()));
         b.Services.AddContiInTasca();
         b.ConfigureLifecycleEvents(l => l.AddAndroid(a => a
-            .OnStop(_ => Servizio<Serratura>()?.InSecondoPiano())
-            .OnResume(_ => Servizio<Serratura>()?.InPrimoPiano())));
+            .OnStop(_ => { Servizio<Serratura>()?.InSecondoPiano(); Servizio<Sincronizzatore>()?.PrimaDiUscireAsync(); })
+            .OnResume(_ => { Servizio<Serratura>()?.InPrimoPiano(); Servizio<Sincronizzatore>()?.AlRitorno(); })));
         var app = b.Build();
         app.Services.GetRequiredService<IPiattaforma>().PulisciTemporanei();
         return app;

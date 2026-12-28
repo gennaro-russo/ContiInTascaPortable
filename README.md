@@ -1,6 +1,6 @@
 # ContiInTasca Portable
 
-Versione Android di ContiInTasca senza server, senza API e senza database. I dati stanno sul telefono, in un file cifrato.
+ContiInTasca per Android e Windows, senza server, senza API e senza database. I dati stanno sul dispositivo, in un file cifrato.
 
 ## Struttura
 - `src/Core`: archivio cifrato (`Archivio/`), servizi portati da ContiInTasca (`Servizi/`), import Excel. Nessuna dipendenza da MAUI.
@@ -23,3 +23,11 @@ Ogni record ha la data dell'ultima modifica: vince la più recente, le eliminazi
 La firma si legge da `firma/firma.props`, che non va mai in git. Non cambiare package né firma: gli aggiornamenti verrebbero rifiutati.
 
 `dotnet publish ... -p:Autoprova=true` crea una versione solo per l'emulatore che prova le parti native senza interfaccia. Non distribuirla.
+
+## Windows
+`src/Windows`: finestra Windows Forms con le stesse schermate (`src/UI`). Chiave dell'archivio protetta da DPAPI, blocco con Windows Hello, dati in `%LOCALAPPDATA%\ContiInTascaPortable`. `scripts/pacchetto-windows.py "note"` crea lo zip e `latest-windows.json` (anche da Linux). Versione e build devono coincidere con quelle di Android.
+
+Un push sul ramo `prova-windows` avvia l'app su un Windows di GitHub e pubblica esito e schermate nel ramo `esito-windows`.
+
+## Sincronizzazione fra i propri dispositivi
+`Sincronizzatore`: un file `.cit` in una cartella cloud scelta dal selettore del sistema. Ogni giro legge, unisce e riscrive solo se i dati sono diversi (`FotoArchivio.Impronta`). Contiene tutti i conti: non va condiviso con altri.

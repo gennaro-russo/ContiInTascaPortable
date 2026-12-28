@@ -33,12 +33,14 @@ else
     }
     @if (!Piattaforma.BloccoDisponibile)
     {
-        <MudAlert Severity="Severity.Error" Class="mb-3">Questo telefono non ha un PIN o un'impronta: chi lo prende può aprire i tuoi conti. Impostali dalle Impostazioni di Android.</MudAlert>
+        <MudAlert Severity="Severity.Error" Class="mb-3">@(Piattaforma.Computer
+            ? "Windows Hello non è attivo: chi usa questo PC con il tuo accesso può aprire i tuoi conti. Imposta un PIN da Impostazioni di Windows → Account → Opzioni di accesso."
+            : "Questo telefono non ha un PIN o un'impronta: chi lo prende può aprire i tuoi conti. Impostali dalle Impostazioni di Android.")</MudAlert>
     }
     @if (_saldi.Count > 0 && (Gestore.UltimoBackup is not { } u || (DateTime.Now - u).TotalDays > 7))
     {
         <MudAlert Severity="Severity.Warning" Class="mb-3">
-            @(Gestore.UltimoBackup is { } x ? $"L'ultimo backup è del {x:dd/MM/yyyy}." : "Non hai ancora un backup.") Se perdi il telefono, perdi i dati. <MudLink Href="dati">Fai il backup</MudLink>
+            @(Gestore.UltimoBackup is { } x ? $"L'ultimo backup è del {x:dd/MM/yyyy}." : "Non hai ancora un backup.") @(Piattaforma.Computer ? "Se il PC si rompe, perdi i dati." : "Se perdi il telefono, perdi i dati.") <MudLink Href="dati">Fai il backup</MudLink>
         </MudAlert>
     }
     @if (_data.MovimentiSenzaCategoria > 0)

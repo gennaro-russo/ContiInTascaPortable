@@ -6,6 +6,7 @@
 @inject PostaInArrivo Posta
 @inject IPiattaforma Piattaforma
 @inject AggiornamentoApp Aggiornamento
+@inject Sincronizzatore Sincro
 @implements IDisposable
 
 <MudThemeProvider @ref="_tema" Theme="Aspetto.Tema" IsDarkMode="@(_scuro)" />
@@ -16,7 +17,7 @@
         <MudIcon Icon="@Icons.Material.Outlined.Lock" Style="font-size:3rem" Color="Color.Primary" />
         <MudText Typo="Typo.h5" Class="mt-3">ContiInTasca</MudText>
         <MudText Typo="Typo.body2" Class="mb-5 mt-1">I tuoi conti sono bloccati.</MudText>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" StartIcon="@Icons.Material.Outlined.Fingerprint"
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" StartIcon="@Icons.Material.Outlined.LockOpen"
                    OnClick="ApriAsync" Disabled="_inCorso">Sblocca</MudButton>
     </div>
 }
@@ -45,10 +46,15 @@
                                OnClick="@(() => _menu = !_menu)" />
                 <MudText Typo="Typo.h6">ContiInTasca</MudText>
                 <MudSpacer />
+                @if (Sincro.Collegato is not null)
+                {
+                    <MudIconButton Icon="@(Sincro.InCorso ? Icons.Material.Outlined.Sync : Sincro.Errore is not null ? Icons.Material.Outlined.SyncProblem : Icons.Material.Outlined.CloudDone)"
+                                   Color="Color.Inherit" aria-label="@(Sincro.Errore is not null ? "Sincronizzazione non riuscita" : "Sincronizza")" OnClick="SincroTastoAsync" />
+                }
                 <MudIconButton Icon="@(Privacy.Attivo ? Icons.Material.Outlined.VisibilityOff : Icons.Material.Outlined.Visibility)" Color="Color.Inherit"
                                aria-label="@(Privacy.Attivo ? "Mostra gli importi" : "Nascondi gli importi")" OnClick="@(() => Privacy.Toggle())" />
             </MudAppBar>
-            <MudDrawer @bind-Open="_menu" Elevation="1" Variant="DrawerVariant.Temporary" Width="290px">
+            <MudDrawer @bind-Open="_menu" Elevation="1" Variant="@(Piattaforma.Computer ? DrawerVariant.Persistent : DrawerVariant.Temporary)" ClipMode="DrawerClipMode.Always" Width="270px">
                 <NavMenu />
             </MudDrawer>
             <MudMainContent>
@@ -71,6 +77,8 @@
                 </div>
             </MudMainContent>
         </MudLayout>
+        @if (!Piattaforma.Computer)
+        {
         <nav class="cit-tasti">
             <NavLink href="" Match="NavLinkMatch.All"><MudIcon Icon="@Icons.Material.Outlined.Dashboard" /><span>Riepilogo</span></NavLink>
             <NavLink href="movimenti"><MudIcon Icon="@Icons.Material.Outlined.ReceiptLong" /><span>Movimenti</span></NavLink>
@@ -78,6 +86,7 @@
             <NavLink href="analisi/andamento"><MudIcon Icon="@Icons.Material.Outlined.ShowChart" /><span>Andamento</span></NavLink>
             <NavLink href="dati"><MudIcon Icon="@Icons.Material.Outlined.Lock" /><span>Backup</span></NavLink>
         </nav>
+        }
     }
 </div>
 }
@@ -89,7 +98,9 @@
 
     protected override void OnInitialized()
     {
+        _menu = Piattaforma.Computer;
         Privacy.OnChanged += Aggiorna;
+        Sincro.Cambiato += Aggiorna;
         Serratura.Cambiata += SerraturaCambiata;
         Custode.Cambiato += Aggiorna;
         Posta.Arrivato += SmistaPosta;
@@ -116,7 +127,7 @@
             // Se Android ricrea la schermata con l'app ancora aperta, non serve un secondo sblocco.
             if (!Serratura.Aperta && !await Serratura.ApriAsync()) return;
             _apertaUnaVolta = true;
-            if (!_caricato) { await Custode.CaricaAsync(); _caricato = true; _ = CercaNovitaAsync(); }
+            if (!_caricato) { await Custode.CaricaAsync(); _caricato = true; _ = CercaNovitaAsync(); _ = Sincro.AvviaAsync(); }
             SmistaPosta();
         }
         finally { _inCorso = false; StateHasChanged(); }
@@ -127,6 +138,12 @@
         await Task.Delay(4000);
         _novita = await Aggiornamento.ControllaInSilenzioAsync();
         if (_novita) await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task SincroTastoAsync()
+    {
+        if (Sincro.Errore is not null) { Nav.NavigateTo("dati"); return; }
+        await Sincro.SincronizzaAsync();
     }
 
     private void SerraturaCambiata() => InvokeAsync(async () =>
@@ -144,11 +161,11 @@
     });
 
     private void Aggiorna() => InvokeAsync(StateHasChanged);
-    private void PaginaCambiata(object? s, LocationChangedEventArgs e) { _errori?.Recover(); _menu = false; Aggiorna(); }
+    private void PaginaCambiata(object? s, LocationChangedEventArgs e) { _errori?.Recover(); if (!Piattaforma.Computer) _menu = false; Aggiorna(); }
 
     public void Dispose()
     {
-        Privacy.OnChanged -= Aggiorna; Serratura.Cambiata -= SerraturaCambiata; Custode.Cambiato -= Aggiorna;
+        Privacy.OnChanged -= Aggiorna; Sincro.Cambiato -= Aggiorna; Serratura.Cambiata -= SerraturaCambiata; Custode.Cambiato -= Aggiorna;
         Posta.Arrivato -= SmistaPosta; Nav.LocationChanged -= PaginaCambiata;
     }
 }

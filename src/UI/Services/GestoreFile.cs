@@ -10,12 +10,12 @@ public sealed class GestoreFile(CustodeArchivio custode, IPiattaforma piattaform
     public DateTime? UltimoBackup => long.TryParse(piattaforma.Leggi(KUltimo), out var t) ? new DateTime(t, DateTimeKind.Utc).ToLocalTime() : null;
 
     /// <summary>Crea il file cifrato con la password e apre la condivisione. Contiene tutto l'archivio.</summary>
-    public async Task EsportaAsync(string password)
+    public async Task<bool> EsportaAsync(string password)
     {
         var bytes = await custode.EseguiAsync(a => Task.FromResult(Cifratura.CifraFile(a.Fotografa(), password)));
         // Prova di lettura: un backup che non si riapre è peggio di nessun backup.
         await Task.Run(() => Cifratura.ApriFile(bytes, password));
-        await piattaforma.CondividiAsync($"ContiInTasca-{DateTime.Now:yyyy-MM-dd-HHmm}.cit", bytes, "Salva o invia il file di ContiInTasca");
+        return await piattaforma.CondividiAsync($"ContiInTasca-{DateTime.Now:yyyy-MM-dd-HHmm}.cit", bytes, "Salva o invia il file di ContiInTasca");
     }
 
     /// <summary>Android non dice se il file è stato salvato davvero: lo conferma chi usa l'app.</summary>
@@ -24,13 +24,15 @@ public sealed class GestoreFile(CustodeArchivio custode, IPiattaforma piattaform
     public async Task<EsitoUnione> UnisciAsync(byte[] file, string password)
     {
         var foto = await Task.Run(() => Cifratura.ApriFile(file, password));
-        return await custode.EseguiAsync(async a =>
+        return await UnisciAsync(foto);
+    }
+
+    public Task<EsitoUnione> UnisciAsync(FotoArchivio foto) => custode.EseguiAsync(async a =>
         {
             // Si lavora su una copia: se qualcosa va storto l'archivio resta com'era.
             Copia(a.Fotografa(), ArchivioDati.Da).Unisci(Copia(foto, f => f));
             return await Task.FromResult(a.Unisci(foto));
         });
-    }
 
     private static R Copia<R>(FotoArchivio f, Func<FotoArchivio, R> crea)
     {

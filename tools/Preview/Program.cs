@@ -9,7 +9,7 @@ b.Services.AddRazorComponents().AddInteractiveServerComponents().AddHubOptions(o
 var cart = Path.Combine(Path.GetTempPath(), "cit-anteprima"); if (Directory.Exists(cart)) Directory.Delete(cart, true);
 var custode = new CustodeArchivio(cart, new Finto());
 if (!args.Contains("--vuoto")) await custode.SostituisciAsync(DatiFinti.Crea);
-b.Services.AddSingleton(custode).AddSingleton<IPiattaforma, PiattaformaFinta>().AddSingleton(new BuildInstallata(1));
+b.Services.AddSingleton(custode).AddSingleton<IProtettoreChiave, Finto>().AddSingleton<IPiattaforma>(new PiattaformaFinta(args.Contains("--pc"))).AddSingleton(new BuildInstallata(1));
 b.Services.AddContiInTasca();
 var app = b.Build();
 app.UseAntiforgery(); app.MapStaticAssets();
@@ -17,13 +17,17 @@ app.MapRazorComponents<Preview.App>().AddInteractiveServerRenderMode().AddAdditi
 app.Run();
 
 sealed class Finto : IProtettoreChiave { public byte[] Proteggi(byte[] c) => c; public byte[] Apri(byte[] c) => c; }
-sealed class PiattaformaFinta : IPiattaforma
+sealed class PiattaformaFinta(bool pc) : IPiattaforma
 {
     private readonly Dictionary<string, string> _p = new();
     public string Versione => "1.0.0 (anteprima)";
     public string? Leggi(string k) => _p.GetValueOrDefault(k);
     public void Scrivi(string k, string v) => _p[k] = v;
-    public Task CondividiAsync(string n, byte[] d, string t) { Directory.CreateDirectory("/tmp/cit-condivisi"); File.WriteAllBytes("/tmp/cit-condivisi/" + n, d); return Task.CompletedTask; }
+    public bool Computer => pc;
+    public Task<FileSincro?> ScegliSincroAsync(bool nuovo, string n) => Task.FromResult<FileSincro?>(new("/tmp/cit-sincro.cit", n));
+    public Task<byte[]> LeggiSincroAsync(string id) => Task.FromResult(File.Exists(id) ? File.ReadAllBytes(id) : []);
+    public Task ScriviSincroAsync(string id, byte[] d) { File.WriteAllBytes(id, d); return Task.CompletedTask; }
+    public Task<bool> CondividiAsync(string n, byte[] d, string t) { Directory.CreateDirectory("/tmp/cit-condivisi"); File.WriteAllBytes("/tmp/cit-condivisi/" + n, d); return Task.FromResult(true); }
     public void PulisciTemporanei() { }
     public bool BloccoDisponibile => true;
     public Task<bool> AutenticaAsync(string m) => Task.FromResult(true);

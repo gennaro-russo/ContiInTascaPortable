@@ -1,18 +1,32 @@
 namespace ContiInTasca.App.Services;
 
-/// <summary>Quello che cambia fra il telefono vero e l'anteprima sul computer.</summary>
+/// <summary>File scelto per la sincronizzazione: su Windows un percorso, su Android un permesso duraturo sul documento.</summary>
+public sealed record FileSincro(string Id, string Nome);
+
+/// <summary>Quello che cambia fra Android, Windows e l'anteprima.</summary>
 public interface IPiattaforma
 {
     string Versione { get; }
+    /// <summary>True su Windows: menu sempre visibile, testi e blocco diversi.</summary>
+    bool Computer { get; }
+    /// <summary>«telefono» o «PC», per i testi.</summary>
+    string Nome => Computer ? "PC" : "telefono";
+
+    /// <summary>Fa scegliere un file esistente, o dove crearne uno. Null se si annulla.</summary>
+    Task<FileSincro?> ScegliSincroAsync(bool nuovo, string nomeProposto);
+    /// <summary>Contenuto del file; vuoto se è appena stato creato.</summary>
+    Task<byte[]> LeggiSincroAsync(string id);
+    Task ScriviSincroAsync(string id, byte[] dati);
+
     string? Leggi(string chiave);
     void Scrivi(string chiave, string valore);
 
-    /// <summary>Apre il foglio di condivisione di Android con un file temporaneo.</summary>
-    Task CondividiAsync(string nome, byte[] dati, string titolo);
+    /// <summary>Android: foglio di condivisione con un file temporaneo. Windows: «Salva con nome». False se si annulla.</summary>
+    Task<bool> CondividiAsync(string nome, byte[] dati, string titolo);
     /// <summary>Cancella i file temporanei condivisi in precedenza.</summary>
     void PulisciTemporanei();
 
-    /// <summary>True se il telefono ha impronta, volto o PIN configurati.</summary>
+    /// <summary>True se il dispositivo ha impronta, volto o PIN configurati.</summary>
     bool BloccoDisponibile { get; }
     Task<bool> AutenticaAsync(string motivo);
 

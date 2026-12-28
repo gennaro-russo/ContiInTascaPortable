@@ -24,6 +24,11 @@ public class MainActivity : MauiAppCompatActivity
         if (savedInstanceState is null) Ricevi(Intent);
     }
 
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        if (!Piattaforma.Risultato(requestCode, resultCode, data)) base.OnActivityResult(requestCode, resultCode, data);
+    }
+
     protected override void OnNewIntent(Intent? intent) { base.OnNewIntent(intent); Ricevi(intent); }
 
     private void Ricevi(Intent? i)

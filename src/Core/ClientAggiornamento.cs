@@ -13,8 +13,8 @@ internal sealed partial class ManifestoJson : JsonSerializerContext;
 
 public sealed class AggiornamentoException(string m) : Exception(m);
 
-/// <summary>Legge il manifest su GitHub e scarica l'APK verificandone l'impronta. Non invia dati.</summary>
-public sealed class ClientAggiornamento(HttpClient http, string indirizzo)
+/// <summary>Legge il manifest su GitHub e scarica l'APK (o lo zip per Windows) verificandone l'impronta. Non invia dati.</summary>
+public sealed class ClientAggiornamento(HttpClient http, string indirizzo, string estensione = ".apk")
 {
     public const long Massimo = 200L * 1024 * 1024;
 
@@ -42,7 +42,7 @@ public sealed class ClientAggiornamento(HttpClient http, string indirizzo)
     public async Task<string> ScaricaAsync(Manifesto m, string cartella, Action<double>? avanzamento = null, CancellationToken ct = default)
     {
         Directory.CreateDirectory(cartella);
-        var file = Path.Combine(cartella, "aggiornamento.apk"); var part = file + ".part";
+        var file = Path.Combine(cartella, "aggiornamento" + estensione); var part = file + ".part";
         if (File.Exists(file) && await ImprontaAsync(file, ct) == m.Sha256.ToLowerInvariant()) return file;
         try
         {

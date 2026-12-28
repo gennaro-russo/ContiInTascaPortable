@@ -3,21 +3,58 @@
 @inject CustodeArchivio Custode
 @inject PostaInArrivo Posta
 @inject ISnackbar Snack
+@inject IDialogService Dialog
+@inject IPiattaforma Piattaforma
+@inject Sincronizzatore Sincro
+@implements IDisposable
 @inject NavigationManager Nav
 
-<MudText Typo="Typo.h4" Class="mb-3">Backup e famiglia</MudText>
+<MudText Typo="Typo.h4" Class="mb-3">Backup e sincronizzazione</MudText>
 
 @if (Custode.Errore is not null) { <MudAlert Severity="Severity.Warning" Class="mb-3">@Custode.Errore</MudAlert> }
 
 <MudPaper Class="pa-4 mb-3">
-    <MudText Typo="Typo.h6">Salva o invia i dati</MudText>
+    <MudText Typo="Typo.h6">Telefono e PC allineati</MudText>
+    @if (Sincro.Collegato is { } f)
+    {
+        <MudText Typo="Typo.body2" Class="mb-2">File: <b>@f.Nome</b>. @(Sincro.InCorso ? "Sincronizzo…" : Sincro.Ultima is { } q ? $"Ultima volta: {q:dd/MM/yyyy HH:mm}." : "Non ancora sincronizzato.")</MudText>
+        @if (Sincro.Errore is { } es)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mb-3">@es Le modifiche restano su questo @Piattaforma.Nome: riproverò da solo.</MudAlert>
+        }
+        <div class="d-flex flex-wrap" style="gap:8px">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Sync" OnClick="@(() => Sincro.SincronizzaAsync())" Disabled="Sincro.InCorso">Sincronizza ora</MudButton>
+            @if (Sincro.Illeggibile)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="RiscriviAsync" Disabled="Sincro.InCorso">Riscrivi il file</MudButton>
+            }
+            <MudButton OnClick="ScollegaAsync" Disabled="Sincro.InCorso">Scollega</MudButton>
+        </div>
+    }
+    else
+    {
+        <MudText Typo="Typo.body2" Class="mb-2">
+            Un file cifrato in una tua cartella Drive o OneDrive tiene allineati i <b>tuoi</b> dispositivi: l'app lo legge e lo aggiorna da sola.
+            Sul primo dispositivo crea il file, sugli altri scegli lo stesso.
+        </MudText>
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">Contiene <b>tutti</b> i conti: non metterlo in una cartella condivisa con altri.</MudAlert>
+        <CampoPassword @bind-Valore="_ps" Etichetta="Password del file (almeno 12 caratteri)" Aiuto="La stessa su tutti i dispositivi. Annotala: senza, il file non si apre." />
+        <div class="d-flex flex-wrap mt-3" style="gap:8px">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => CollegaAsync(true))" Disabled="_inCorso">Crea il file</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="@(() => CollegaAsync(false))" Disabled="_inCorso">Il file c'è già</MudButton>
+        </div>
+    }
+</MudPaper>
+
+<MudPaper Class="pa-4 mb-3">
+    <MudText Typo="Typo.h6">Salva una copia</MudText>
     <MudText Typo="Typo.body2" Class="mb-2">
-        Crea un file con tutto l'archivio, cifrato con una password. Salvalo su Drive come backup oppure mandalo all'altro telefono.
+        Crea un file con tutto l'archivio, cifrato con una password. Tienilo da parte come backup: la sincronizzazione non lo sostituisce, perché propaga anche le eliminazioni fatte per sbaglio.
         @if (Gestore.UltimoBackup is { } u) { <span>Ultimo: <b>@u.ToString("dd/MM/yyyy HH:mm")</b>.</span> } else { <b>Non hai ancora fatto un backup.</b> }
     </MudText>
     @if (_chiedi)
     {
-        <MudAlert Severity="Severity.Info" Class="mb-3">Hai salvato il file fuori dal telefono, per esempio su Drive?
+        <MudAlert Severity="Severity.Info" Class="mb-3">Hai salvato il file fuori da questo @Piattaforma.Nome, per esempio su Drive?
             <div class="d-flex mt-2" style="gap:8px">
                 <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => { Gestore.SegnaBackup(); _chiedi = false; })">Sì, è salvato</MudButton>
                 <MudButton Size="Size.Small" OnClick="@(() => _chiedi = false)">No</MudButton>
@@ -30,28 +67,27 @@
     }
     else
     {
-        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">Senza questa password il file non si può più aprire. Annotala fuori dal telefono e non mandarla insieme al file.</MudAlert>
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">Senza questa password il file non si può più aprire. Annotala in un posto sicuro e non mandarla insieme al file.</MudAlert>
         <CampoPassword @bind-Valore="_p1" Etichetta="Password (almeno 12 caratteri)" Aiuto="Quattro parole a caso vanno benissimo." />
         <div class="mt-2"><CampoPassword @bind-Valore="_p2" Etichetta="Ripeti la password" /></div>
         <div class="d-flex mt-3" style="gap:8px">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="EsportaAsync" Disabled="_inCorso">@(_inCorso ? "Cifro…" : "Cifra e condividi")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="EsportaAsync" Disabled="_inCorso">@(_inCorso ? "Cifro…" : Piattaforma.Computer ? "Cifra e salva" : "Cifra e condividi")</MudButton>
             <MudButton OnClick="@(() => { _esporta = false; _p1 = _p2 = null; })" Disabled="_inCorso">Annulla</MudButton>
         </div>
     }
 </MudPaper>
 
 <MudPaper Class="pa-4 mb-3">
-    <MudText Typo="Typo.h6">Unisci i dati dell'altro telefono</MudText>
+    <MudText Typo="Typo.h6">Unisci un file .cit</MudText>
     <MudText Typo="Typo.body2" Class="mb-3">
-        Aggiunge le novità del file ricevuto senza perdere le tue. Se avete modificato la stessa cosa, resta la modifica più recente.
-        Per restare allineati, dopo l'unione rimanda il tuo file.
+        Aggiunge le novità di un altro dispositivo senza perdere le tue. Se la stessa cosa è stata modificata due volte, resta la modifica più recente.
     </MudText>
-    <SceltaFileCit @ref="_unisci" Etichetta="Scegli il file ricevuto" Azione="Unisci" Conferma="UnisciAsync" Ricevuto="_ricevuto" />
+    <SceltaFileCit @ref="_unisci" Etichetta="Scegli il file" Azione="Unisci" Conferma="UnisciAsync" Ricevuto="_ricevuto" />
 </MudPaper>
 
 <MudPaper Class="pa-4 mb-3">
-    <MudText Typo="Typo.h6">Ripristina o entra nell'archivio di famiglia</MudText>
-    <MudText Typo="Typo.body2" Class="mb-3"><b>Sostituisce</b> tutto quello che c'è su questo telefono con il contenuto del file.</MudText>
+    <MudText Typo="Typo.h6">Ripristina un backup</MudText>
+    <MudText Typo="Typo.body2" Class="mb-3"><b>Sostituisce</b> tutto quello che c'è su questo @Piattaforma.Nome con il contenuto del file.</MudText>
     @if (!_ripristina)
     {
         <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="@(() => _ripristina = true)">Sostituisci i dati…</MudButton>
@@ -67,13 +103,35 @@
     private SceltaFileCit? _unisci;
     private (string, byte[])? _ricevuto;
 
-    protected override void OnInitialized() => _ricevuto = Posta.Ritira();
+    private string? _ps;
+
+    protected override void OnInitialized() { _ricevuto = Posta.Ritira(); Sincro.Cambiato += Ridisegna; }
+    private void Ridisegna() => InvokeAsync(StateHasChanged);
+    public void Dispose() => Sincro.Cambiato -= Ridisegna;
+
+    private async Task CollegaAsync(bool nuovo)
+    {
+        _errore = nuovo ? Cifratura.ControllaPassword(_ps) : string.IsNullOrEmpty(_ps) ? "Scrivi la password del file." : null;
+        if (_errore is not null) return;
+        await ProvaAsync(async () => { if (await Sincro.CollegaAsync(nuovo, _ps!)) { _ps = null; Snack.Add("File collegato e sincronizzato.", Severity.Success); } });
+    }
+
+    private async Task RiscriviAsync()
+    {
+        if (await Dialog.ShowMessageBox("Riscrivi il file", $"Il file nel cloud viene sostituito con i dati di questo {Piattaforma.Nome}. Le modifiche degli altri dispositivi torneranno quando si sincronizzeranno.", yesText: "Riscrivi", cancelText: "Annulla") == true)
+            await Sincro.SincronizzaAsync(riscrivi: true);
+    }
+
+    private async Task ScollegaAsync()
+    {
+        if (await Dialog.ShowMessageBox("Scollega", "I dati restano qui e il file resta nel cloud, ma non si aggiorneranno più a vicenda.", yesText: "Scollega", cancelText: "Annulla") == true) Sincro.Scollega();
+    }
 
     private async Task EsportaAsync()
     {
         _errore = Cifratura.ControllaPassword(_p1) ?? (_p1 != _p2 ? "Le due password non coincidono." : null);
         if (_errore is not null) return;
-        await ProvaAsync(async () => { await Gestore.EsportaAsync(_p1!); _esporta = false; _p1 = _p2 = null; _chiedi = true; });
+        await ProvaAsync(async () => { if (!await Gestore.EsportaAsync(_p1!)) return; _esporta = false; _p1 = _p2 = null; if (Piattaforma.Computer) Gestore.SegnaBackup(); else _chiedi = true; });
     }
 
     private Task UnisciAsync((byte[] File, string Password) x) => ProvaAsync(async () =>
@@ -95,7 +153,7 @@
         _inCorso = true; _errore = null; StateHasChanged();
         try { await op(); }
         catch (InvalidOperationException ex) { _errore = ex.Message; }
-        catch (Exception ex) { CrashLogger.Scrivi("DatiPage", ex); _errore = "Operazione non riuscita. I dati sul telefono non sono cambiati."; }
+        catch (Exception ex) { CrashLogger.Scrivi("DatiPage", ex); _errore = "Operazione non riuscita. I dati non sono cambiati."; }
         finally { _inCorso = false; }
     }
 }
