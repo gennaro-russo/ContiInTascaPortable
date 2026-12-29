@@ -21,7 +21,24 @@ public class MainActivity : MauiAppCompatActivity
         base.OnCreate(savedInstanceState);
         // Niente screenshot, registrazioni dello schermo o anteprima fra le app recenti.
         Window?.SetFlags(WindowManagerFlags.Secure, WindowManagerFlags.Secure);
+        IconeDiSistema(Resources?.Configuration);
         if (savedInstanceState is null) Ricevi(Intent);
+    }
+
+    public override void OnConfigurationChanged(global::Android.Content.Res.Configuration newConfig)
+    {
+        base.OnConfigurationChanged(newConfig);
+        IconeDiSistema(newConfig);
+    }
+
+    /// <summary>Barre lilla nel tema chiaro: ora e batteria devono essere scure. Nel tema scuro il contrario.</summary>
+    private void IconeDiSistema(global::Android.Content.Res.Configuration? c)
+    {
+        if (Window is null || c is null) return;
+        bool scuro = (c.UiMode & global::Android.Content.Res.UiMode.NightMask) == global::Android.Content.Res.UiMode.NightYes;
+        var k = AndroidX.Core.View.WindowCompat.GetInsetsController(Window, Window.DecorView);
+        if (k is null) return;
+        k.AppearanceLightStatusBars = !scuro; k.AppearanceLightNavigationBars = !scuro;
     }
 
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)

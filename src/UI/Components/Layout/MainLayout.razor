@@ -13,8 +13,8 @@
 
 @if (!Serratura.Aperta || !_apertaUnaVolta)
 {
-    <div class="cit-serratura">
-        <MudIcon Icon="@Icons.Material.Outlined.Lock" Style="font-size:3rem" Color="Color.Primary" />
+    <div class="cit-serratura @(_scuro ? "cit-scuro" : null)">
+        <img class="cit-logo" src="_content/ContiInTasca.UI/img/logo.png" alt="" />
         <MudText Typo="Typo.h5" Class="mt-3">ContiInTasca</MudText>
         <MudText Typo="Typo.body2" Class="mb-5 mt-1">I tuoi conti sono bloccati.</MudText>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" StartIcon="@Icons.Material.Outlined.LockOpen"
@@ -25,7 +25,7 @@
    così non si perdono un modulo a metà o il file scelto dal selettore di Android. *@
 @if (_apertaUnaVolta)
 {
-<div style="@(Serratura.Aperta ? null : "display:none")">
+<div class="@(_scuro ? "cit-scuro" : null)" style="@(Serratura.Aperta ? null : "display:none")">
     <MudPopoverProvider />
     <MudDialogProvider />
     <MudSnackbarProvider />
@@ -44,6 +44,7 @@
             <MudAppBar Elevation="0" Dense="true" Class="cit-barra">
                 <MudIconButton Icon="@Icons.Material.Outlined.Menu" Color="Color.Inherit" Edge="Edge.Start" aria-label="Menu"
                                OnClick="@(() => _menu = !_menu)" />
+                <img src="_content/ContiInTasca.UI/img/logo.png" alt="" />
                 <MudText Typo="Typo.h6">ContiInTasca</MudText>
                 <MudSpacer />
                 @if (Sincro.Collegato is not null)
@@ -80,11 +81,11 @@
         @if (!Piattaforma.Computer)
         {
         <nav class="cit-tasti">
-            <NavLink href="" Match="NavLinkMatch.All"><MudIcon Icon="@Icons.Material.Outlined.Dashboard" /><span>Riepilogo</span></NavLink>
-            <NavLink href="movimenti"><MudIcon Icon="@Icons.Material.Outlined.ReceiptLong" /><span>Movimenti</span></NavLink>
-            <NavLink href="import-excel"><MudIcon Icon="@Icons.Material.Outlined.UploadFile" /><span>Importa</span></NavLink>
-            <NavLink href="analisi/andamento"><MudIcon Icon="@Icons.Material.Outlined.ShowChart" /><span>Andamento</span></NavLink>
-            <NavLink href="dati"><MudIcon Icon="@Icons.Material.Outlined.Lock" /><span>Backup</span></NavLink>
+            <NavLink href="" Match="NavLinkMatch.All"><MudIcon Icon="@Icons.Material.Rounded.Wallet" /><span>Riepilogo</span></NavLink>
+            <NavLink href="movimenti"><MudIcon Icon="@Icons.Material.Rounded.ReceiptLong" /><span>Movimenti</span></NavLink>
+            <NavLink href="import-excel"><MudIcon Icon="@Icons.Material.Rounded.FileDownload" /><span>Importa</span></NavLink>
+            <NavLink href="analisi/andamento"><MudIcon Icon="@Icons.Material.Rounded.ShowChart" /><span>Andamento</span></NavLink>
+            <NavLink href="dati"><MudIcon Icon="@Icons.Material.Rounded.CloudSync" /><span>Backup</span></NavLink>
         </nav>
         }
     }

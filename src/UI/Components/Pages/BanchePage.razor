@@ -11,7 +11,7 @@
     <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="NuovaAsync">Nuova</MudButton>
 </MudStack>
 
-<MudDataGrid T="BancaDto" Items="_items" Hover="true" Dense="true" Loading="@_loading">
+<MudDataGrid Class="righe-corte" T="BancaDto" Items="_items" Hover="true" Dense="true" Loading="@_loading">
     <Columns>
         <PropertyColumn Property="x => x.Banca" Title="Banca" />
         <TemplateColumn CellClass="d-flex justify-end">

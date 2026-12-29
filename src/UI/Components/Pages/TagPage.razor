@@ -43,7 +43,7 @@
             <CellTemplate><span style="color:var(--mud-palette-success)">@Privacy.MascheraImporto(context.Item.TotaleEntrate)</span></CellTemplate>
         </TemplateColumn>
         <TemplateColumn Title="Uscite" SortBy="@(x => x.TotaleUscite)" CellClass="text-right" HeaderClass="text-right">
-            <CellTemplate><span style="color:var(--mud-palette-error)">@Privacy.MascheraImporto(context.Item.TotaleUscite)</span></CellTemplate>
+            <CellTemplate>@Privacy.MascheraImporto(context.Item.TotaleUscite)</CellTemplate>
         </TemplateColumn>
         <TemplateColumn Title="Periodo">
             <CellTemplate>

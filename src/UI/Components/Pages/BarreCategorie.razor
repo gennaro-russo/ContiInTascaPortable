@@ -1,0 +1,20 @@
+@inject PrivacyModeService Privacy
+
+<div class="barre">
+    @foreach (var (d, i) in Dati.Select((d, i) => (d, i)))
+    {
+        <div class="v">
+            <div class="d-flex justify-space-between" style="gap:12px"><span class="nome">@d.Categoria</span><span class="n">@Privacy.MascheraImporto(d.Importo) <small>@Pct(d.Importo).ToString("0", _it)%</small></span></div>
+            <div class="b"><i style="width:@Largo(d.Importo)%;background:@Aspetto.Grafici[i % Aspetto.Grafici.Length]"></i></div>
+        </div>
+    }
+    <div class="d-flex justify-space-between tot"><span>Totale</span><span class="n">@Privacy.MascheraImporto(Dati.Sum(d => d.Importo))</span></div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<(string Categoria, decimal Importo)> Dati { get; set; } = [];
+    private static readonly System.Globalization.CultureInfo _it = System.Globalization.CultureInfo.GetCultureInfo("it-IT");
+    private double Pct(decimal v) => Dati.Sum(d => d.Importo) is var t && t == 0 ? 0 : (double)(v / t) * 100;
+    // La barra piena è il totale. In CSS serve il punto decimale.
+    private string Largo(decimal v) => Math.Clamp(Pct(v), 2, 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+}

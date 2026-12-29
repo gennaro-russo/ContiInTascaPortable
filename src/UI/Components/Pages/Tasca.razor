@@ -1,0 +1,55 @@
+@inject PrivacyModeService Privacy
+
+@* I conti sono carte infilate nella tasca; sulla tasca il totale e i due comandi più usati. *@
+<section class="tasca" aria-label="I tuoi conti">
+    @if (Altri > 0)
+    {
+        <button type="button" class="carta altri" @onclick="@(() => _tutti = true)" aria-label="Mostra tutti i conti">
+            <span>@(Altri == 1 ? "Un altro conto" : $"Altri {Altri} conti")</span>
+            <span class="n">@Privacy.MascheraImporto(Saldi.Skip(Visibili).Sum(s => s.SaldoCorrente))</span>
+        </button>
+    }
+    @foreach (var s in Mostrati)
+    {
+        <div class="carta c@(Aspetto.TintaConto(s.ContoID, Saldi.Select(x => x.ContoID)))" @key="s.ContoID">
+            <span>@s.Conto</span><span class="n">@Privacy.MascheraImporto(s.SaldoCorrente, s.Valuta == "EUR" ? "€" : s.Valuta)</span>
+        </div>
+    }
+    <div class="stoffa">
+        <svg viewBox="0 0 350 226" preserveAspectRatio="none" aria-hidden="true">
+            <defs><linearGradient id="stoffa" x1="0" y1="0" x2=".35" y2="1"><stop offset="0" stop-color="#5441FF" /><stop offset="1" stop-color="#1F0FB3" /></linearGradient></defs>
+            <path d="M0 18Q0 0 18 0H34Q46 0 54 5Q175 58 296 5Q304 0 316 0H332Q350 0 350 18V158Q350 226 282 226H68Q0 226 0 158Z" fill="url(#stoffa)" />
+            <path d="M50 12.5Q175 66 300 12.5" class="orlo" />
+            <path d="M13 30V156Q13 213 70 213H280Q337 213 337 156V30" class="filo" />
+        </svg>
+        <div class="dentro">
+            @if (Saldi.Count == 0)
+            {
+                <div class="vuota">La tasca è vuota</div>
+                <div class="et">Per iniziare aggiungi il primo conto.</div>
+                <div class="tasti"><MudButton Class="moneta" Variant="Variant.Filled" StartIcon="@Icons.Material.Rounded.Add" Href="conti">Aggiungi un conto</MudButton></div>
+            }
+            else
+            {
+                <div class="et">Hai in tasca</div>
+                <div class="tot n">@Privacy.MascheraImporto(Saldi.Sum(s => s.SaldoCorrente))</div>
+                <div class="tasti">
+                    <MudButton Class="moneta" Variant="Variant.Filled" StartIcon="@Icons.Material.Rounded.Add" OnClick="Movimento">Movimento</MudButton>
+                    <MudButton Class="velo" Variant="Variant.Filled" Href="import-excel">Importa Excel</MudButton>
+                </div>
+            }
+        </div>
+    </div>
+    @if (_tutti && Saldi.Count > Massimo) { <MudButton Class="meno" OnClick="@(() => _tutti = false)">Mostra meno conti</MudButton> }
+</section>
+
+@code {
+    private const int Massimo = 5;   // oltre, la tasca scenderebbe troppo
+    private bool _tutti;
+    [Parameter, EditorRequired] public IReadOnlyList<SaldoContoDto> Saldi { get; set; } = [];
+    [Parameter] public EventCallback Movimento { get; set; }
+
+    private int Visibili => _tutti || Saldi.Count <= Massimo ? Saldi.Count : Massimo - 1;
+    private int Altri => Saldi.Count - Visibili;
+    private IEnumerable<SaldoContoDto> Mostrati => Saldi.Take(Visibili);
+}

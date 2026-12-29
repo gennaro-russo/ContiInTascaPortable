@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Il rendering completo sta nello sfondo: così l'ombra della C resta quella vera. La sagoma in un colore serve per le icone a tema (Android 13). -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/icona_sfondo" />
+    <foreground android:drawable="@android:color/transparent" />
+    <monochrome android:drawable="@drawable/icona_sagoma" />
+</adaptive-icon>

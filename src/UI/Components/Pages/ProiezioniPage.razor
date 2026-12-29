@@ -118,16 +118,16 @@ else if (_dati is not null)
         }
         <MudSimpleTable Dense="true" Hover="true" Class="mt-3">
             <thead>
-                <tr><th>Conto</th><th class="text-right">Oggi</th><th class="text-right">Fra 3 mesi</th><th class="text-right">Fra 6 mesi</th><th class="text-right">Fra 12 mesi</th></tr>
+                <tr><th>Conto</th><th class="text-right">Oggi</th><th class="text-right solo-largo">Fra 3 mesi</th><th class="text-right solo-largo">Fra 6 mesi</th><th class="text-right">Fra 12 mesi</th></tr>
             </thead>
             <tbody>
                 @foreach (var s in _dati.SaldiPerConto)
                 {
                     <tr>
                         <td>@s.Conto</td>
-                        <td class="text-right">@Privacy.MascheraImporto(s.SaldoAttuale)</td>
-                        <td class="text-right">@Privacy.MascheraImporto(Al(s.Previsto, 3))</td>
-                        <td class="text-right">@Privacy.MascheraImporto(Al(s.Previsto, 6))</td>
+                        <td class="text-right" style="@((s.SaldoAttuale) < 0 ? "color:var(--mud-palette-error)" : "")">@Privacy.MascheraImporto(s.SaldoAttuale)</td>
+                        <td class="text-right solo-largo" style="@((Al(s.Previsto, 3)) < 0 ? "color:var(--mud-palette-error)" : "")">@Privacy.MascheraImporto(Al(s.Previsto, 3))</td>
+                        <td class="text-right solo-largo" style="@((Al(s.Previsto, 6)) < 0 ? "color:var(--mud-palette-error)" : "")">@Privacy.MascheraImporto(Al(s.Previsto, 6))</td>
                         <td class="text-right" style="@(Al(s.Previsto, 12) < 0 ? "color:var(--mud-palette-error)" : "")">@Privacy.MascheraImporto(Al(s.Previsto, 12))</td>
                     </tr>
                 }
@@ -207,8 +207,6 @@ else if (_dati is not null)
 
 @code {
     private static readonly System.Globalization.CultureInfo _it = System.Globalization.CultureInfo.GetCultureInfo("it-IT");
-    private static readonly string[] _palette =
-    Aspetto.Grafici;
 
     private IReadOnlyList<ContoDto> _conti = Array.Empty<ContoDto>();
     private IEnumerable<int> _contiSel = new HashSet<int>();
@@ -277,9 +275,9 @@ else if (_dati is not null)
             for (int i = 0; i < d.SaldiPerConto.Count; i++)
             {
                 var c = d.SaldiPerConto[i];
-                // Il colore segue il conto (indice stabile nell'elenco dei conti), non la posizione nel filtro.
-                var idx = Math.Max(0, _conti.ToList().FindIndex(x => x.ContoID == c.ContoID));
-                Aggiungi(c.Conto, _palette[idx % _palette.Length], c.Storico, c.Previsto);
+                // Un conto sempre a zero aggiunge solo una voce alla legenda.
+                if (c.Storico.All(v => v == 0) && c.Previsto.All(v => v == 0)) continue;
+                Aggiungi(c.Conto, Aspetto.LineeConti[Aspetto.TintaConto(c.ContoID, _conti.Select(x => x.ContoID))], c.Storico, c.Previsto);
             }
         if (_soloTotale || d.SaldiPerConto.Count > 1)
         {
@@ -292,8 +290,8 @@ else if (_dati is not null)
 
     private List<GraficoSerie.SerieGrafico> SerieConfronto() => new()
     {
-        new("Entrate", "var(--mud-palette-success)", _dati!.Confronto.Select(c => (double?)c.Entrate).ToList()),
-        new("Uscite", "var(--mud-palette-error)", _dati!.Confronto.Select(c => (double?)c.Uscite).ToList())
+        new("Entrate", Aspetto.Entrate, _dati!.Confronto.Select(c => (double?)c.Entrate).ToList()),
+        new("Uscite", Aspetto.Uscite, _dati!.Confronto.Select(c => (double?)c.Uscite).ToList())
     };
 
     public void Dispose() => Privacy.OnChanged -= OnPrivacy;

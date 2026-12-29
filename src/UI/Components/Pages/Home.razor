@@ -12,26 +12,9 @@
 @if (_data is null) { <MudProgressLinear Indeterminate="true" /> }
 else
 {
-    <MudPaper Class="pa-4 mb-3" Elevation="0">
-        <MudText Typo="Typo.body2" Style="color:var(--mud-palette-text-secondary)">Saldo di tutti i conti</MudText>
-        <MudText Typo="Typo.h4" Style="font-size:2rem;font-weight:700;font-variant-numeric:tabular-nums">@Privacy.MascheraImporto(_saldi.Sum(s => s.SaldoCorrente))</MudText>
-        @foreach (var s in _saldi)
-        {
-            <div class="d-flex justify-space-between mt-2" style="gap:12px">
-                <span style="min-width:0;overflow:hidden;text-overflow:ellipsis">@s.Conto</span>
-                <span style="white-space:nowrap;font-variant-numeric:tabular-nums">@Privacy.MascheraImporto(s.SaldoCorrente, s.Valuta == "EUR" ? "€" : s.Valuta)</span>
-            </div>
-        }
-        <div class="d-flex mt-4" style="gap:8px;flex-wrap:wrap">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Add" OnClick="NuovoAsync" Disabled="@(_saldi.Count == 0)">Movimento</MudButton>
-            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.UploadFile" Href="import-excel" Disabled="@(_saldi.Count == 0)">Importa Excel</MudButton>
-        </div>
-    </MudPaper>
-
-    @if (_saldi.Count == 0)
-    {
-        <MudAlert Severity="Severity.Info" Class="mb-3">Per iniziare aggiungi il primo conto. <MudLink Href="conti">Vai ai conti</MudLink></MudAlert>
-    }
+    <div class="cit-casa">
+    <div class="cit-testa"><Tasca Saldi="_saldi" Movimento="NuovoAsync" /></div>
+    <div>
     @if (!Piattaforma.BloccoDisponibile)
     {
         <MudAlert Severity="Severity.Error" Class="mb-3">@(Piattaforma.Computer
@@ -74,10 +57,12 @@ else
     {
         <MudPaper Class="pa-4 mb-3" Elevation="0">
             <MudText Typo="Typo.h6" GutterBottom="true">Spese per categoria</MudText>
-            <TortaConLegenda Dati="@Principali(_data.SpesePerCategoriaPadre)" Palette="Aspetto.Grafici" />
-            <MudText Typo="Typo.caption" Class="d-block mt-2">Dal @_data.SpesePeriodoDa?.ToString("dd/MM/yyyy") al @_data.SpesePeriodoA?.ToString("dd/MM/yyyy"). Giroconti esclusi. <MudLink Typo="Typo.caption" Href="analisi/andamento">Vedi il dettaglio</MudLink></MudText>
+            <BarreCategorie Dati="@Principali(_data.SpesePerCategoriaPadre)" />
+            <MudText Typo="Typo.caption" Class="d-block mt-2">Dal @_data.SpesePeriodoDa?.ToString("dd/MM/yyyy") al @_data.SpesePeriodoA?.ToString("dd/MM/yyyy"). Senza giroconti né movimenti da categorizzare. <MudLink Typo="Typo.caption" Href="analisi/andamento">Vedi il dettaglio</MudLink></MudText>
         </MudPaper>
     }
+    </div>
+    </div>
 }
 
 @code {

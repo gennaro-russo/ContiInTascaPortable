@@ -8,13 +8,13 @@
 <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
     <MudText Typo="Typo.h4">Regole categorizzazione</MudText>
     <MudSpacer />
-    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="ApplicaAsync" Disabled="_busy">Applica regole ora</MudButton>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => ModificaAsync(null))">Nuova regola</MudButton>
+    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="ApplicaAsync" Disabled="_busy">Applica ora</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => ModificaAsync(null))">Nuova</MudButton>
 </MudStack>
 
 <MudText Typo="Typo.body2" Class="mb-3">
     Regole speciali per categorizzare automaticamente i movimenti (es. bonifici/giroconti fra conti propri).
-    Si applicano durante l'import e con il pulsante "Applica regole ora": la categoria va ai movimenti senza categoria,
+    Si applicano durante l'import e con il pulsante «Applica ora»: la categoria va ai movimenti senza categoria,
     gli eventuali tag a tutti i movimenti che soddisfano la regola.
 </MudText>
 
@@ -39,7 +39,7 @@
             </CellTemplate>
         </TemplateColumn>
     </Columns>
-    <NoRecordsContent><MudText>Nessuna regola. Creane una con "Nuova regola".</MudText></NoRecordsContent>
+    <NoRecordsContent><MudText Class="pa-4">Nessuna regola. Creane una con «Nuova».</MudText></NoRecordsContent>
 </MudDataGrid>
 
 @code {

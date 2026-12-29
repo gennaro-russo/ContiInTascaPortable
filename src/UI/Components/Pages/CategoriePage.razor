@@ -17,20 +17,23 @@
     <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="NuovaAsync">Nuova</MudButton>
 </MudStack>
 
-<MudDataGrid T="CategoriaDto" Items="_items" Hover="true" Dense="true" Loading="@_loading">
+<MudDataGrid Class="righe-corte" T="CategoriaDto" Items="_items" Hover="true" Dense="true" Loading="@_loading">
     <Columns>
-        <PropertyColumn Property="x => x.PercorsoGerarchico" Title="Gerarchia" />
-        <PropertyColumn Property="x => x.DataFine" Title="Fine" Format="dd/MM/yyyy" />
+        <TemplateColumn Title="Categoria" SortBy="@(x => x.PercorsoGerarchico)">
+            <CellTemplate>
+                @{ var (sopra, nome) = Dividi(context.Item.PercorsoGerarchico); }
+                <div class="cit-voce" @onclick="@(() => ModificaAsync(context.Item))">@if (sopra is not null) { <small>@sopra</small> }<span>@nome</span></div>
+            </CellTemplate>
+        </TemplateColumn>
+        <PropertyColumn Property="x => x.DataFine" Title="Fine" Hidden="@(!includiDisattivate)" Format="dd/MM/yyyy" />
         <TemplateColumn CellClass="d-flex justify-end">
             <CellTemplate>
-                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Title="Modifica descrizione"
-                               OnClick="@(() => ModificaAsync(context.Item))" />
-                <MudIconButton Icon="@Icons.Material.Filled.DriveFileMove" Size="Size.Small" Title="Sposta (cambia padre)"
-                               OnClick="@(() => SpostaAsync(context.Item))" />
-                <MudIconButton Icon="@Icons.Material.Filled.Label" Size="Size.Small" Title="Alias"
-                               OnClick="@(() => GestisciAliasAsync(context.Item))" />
-                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small"
-                               OnClick="@(() => DisattivaAsync(context.Item))" Disabled="@(context.Item.DataFine != null)" />
+                <MudMenu Icon="@Icons.Material.Outlined.MoreVert" AriaLabel="@($"Azioni per {context.Item.PercorsoGerarchico}")" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                    <MudMenuItem Icon="@Icons.Material.Outlined.Edit" OnClick="@(() => ModificaAsync(context.Item))">Modifica</MudMenuItem>
+                    <MudMenuItem Icon="@Icons.Material.Outlined.DriveFileMove" OnClick="@(() => SpostaAsync(context.Item))">Sposta sotto un'altra</MudMenuItem>
+                    <MudMenuItem Icon="@Icons.Material.Outlined.Label" OnClick="@(() => GestisciAliasAsync(context.Item))">Alias</MudMenuItem>
+                    <MudMenuItem Icon="@Icons.Material.Outlined.Delete" IconColor="Color.Error" OnClick="@(() => DisattivaAsync(context.Item))" Disabled="@(context.Item.DataFine != null)">Disattiva</MudMenuItem>
+                </MudMenu>
             </CellTemplate>
         </TemplateColumn>
     </Columns>
@@ -38,6 +41,13 @@
 </MudDataGrid>
 
 @code {
+    /// <summary>«Acquisti > Amazon» → sopra in piccolo «Acquisti», sotto il nome.</summary>
+    private static (string? Sopra, string Nome) Dividi(string percorso)
+    {
+        int i = percorso.LastIndexOf(" > ", StringComparison.Ordinal);
+        return i < 0 ? (null, percorso) : (percorso[..i], percorso[(i + 3)..]);
+    }
+
     private List<CategoriaDto> _items = new();
     private string? ricerca;
     private bool includiDisattivate;

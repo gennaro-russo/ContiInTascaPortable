@@ -18,9 +18,9 @@
     <ApplicationIcon>icona.ico</ApplicationIcon>
     <SatelliteResourceLanguages>it</SatelliteResourceLanguages>
     <!-- Il quarto numero è la build usata dagli aggiornamenti: deve crescere a ogni rilascio, come ApplicationVersion su Android. -->
-    <Version>1.2.0</Version>
-    <FileVersion>1.2.0.4</FileVersion>
-    <AssemblyVersion>1.2.0.4</AssemblyVersion>
+    <Version>1.3.0</Version>
+    <FileVersion>1.3.0.5</FileVersion>
+    <AssemblyVersion>1.3.0.5</AssemblyVersion>
     <!-- Un solo exe, senza installare .NET. -->
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
