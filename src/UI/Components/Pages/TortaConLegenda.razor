@@ -14,10 +14,10 @@
         var d = Dati[i];
         var col = Palette.Length > 0 ? Palette[i % Palette.Length] : "#888";
         var pct = tot == 0 ? 0 : (double)d.Importo / (double)tot * 100;
-        <div class="d-flex align-center" style="gap:6px" title="@d.Categoria">
-            <span style="width:12px;height:12px;border-radius:2px;background:@col;display:inline-block;flex:0 0 auto"></span>
+        <div class="d-flex align-center" style="gap:10px;padding:3px 0" title="@d.Categoria">
+            <span style="width:12px;height:12px;border-radius:4px;background:@col;display:inline-block;flex:0 0 auto"></span>
             <span style="flex:1 1 auto">@d.Categoria</span>
-            <span style="color:var(--mud-palette-text-secondary)">@Privacy.MascheraImporto(d.Importo) · @pct.ToString("0.#")%</span>
+            <span class="n" style="color:var(--mud-palette-text-secondary)">@Privacy.MascheraImporto(d.Importo) · @pct.ToString("0.#")%</span>
         </div>
     }
     <div class="d-flex align-center mt-1 pt-1" style="gap:6px; border-top:1px solid var(--mud-palette-lines-default)">
@@ -35,54 +35,30 @@
     private string Svg()
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append("<svg viewBox=\"0 0 220 240\" width=\"100%\" height=\"260\" xmlns=\"http://www.w3.org/2000/svg\">");
-
+        static string F(double v) => v.ToString("0.##", Inv);
+        sb.Append("<svg viewBox=\"0 0 220 220\" width=\"100%\" height=\"230\" xmlns=\"http://www.w3.org/2000/svg\">");
         var tot = Dati.Sum(d => d.Importo);
-        const double cx = 110, cy = 110, r = 100;
-
-        if (tot <= 0)
-        {
-            sb.Append("<circle cx=\"110\" cy=\"110\" r=\"100\" fill=\"var(--mud-palette-lines-default)\"></circle>");
-        }
-        else
+        const double cx = 110, cy = 110, r = 84;
+        sb.Append($"<circle cx=\"110\" cy=\"110\" r=\"84\" fill=\"none\" stroke=\"var(--mud-palette-lines-default)\" stroke-width=\"30\"></circle>");
+        if (tot > 0)
         {
             double ang = -Math.PI / 2;
             for (int i = 0; i < Dati.Count; i++)
             {
                 var d = Dati[i];
                 var frac = (double)d.Importo / (double)tot;
-                var a0 = ang;
-                var a1 = ang + frac * 2 * Math.PI;
-                ang = a1;
+                double a0 = ang, a1 = ang + Math.Min(frac, .9999) * 2 * Math.PI;
+                ang += frac * 2 * Math.PI;
                 var col = Palette.Length > 0 ? Palette[i % Palette.Length] : "#888";
-                var pct = frac * 100;
-                var titolo = System.Net.WebUtility.HtmlEncode(
-                    $"{d.Categoria} — {Privacy.MascheraImporto(d.Importo)} ({pct.ToString("0.#", Inv)}%)");
-
-                if (frac >= 0.9999)
-                {
-                    sb.Append($"<circle cx=\"110\" cy=\"110\" r=\"100\" fill=\"{col}\"><title>{titolo}</title></circle>");
-                }
-                else
-                {
-                    var x0 = (cx + r * Math.Cos(a0)).ToString("0.##", Inv);
-                    var y0 = (cy + r * Math.Sin(a0)).ToString("0.##", Inv);
-                    var x1 = (cx + r * Math.Cos(a1)).ToString("0.##", Inv);
-                    var y1 = (cy + r * Math.Sin(a1)).ToString("0.##", Inv);
-                    var large = (a1 - a0) > Math.PI ? 1 : 0;
-                    var rr = r.ToString("0.##", Inv);
-                    sb.Append($"<path d=\"M{cx.ToString("0.##", Inv)},{cy.ToString("0.##", Inv)} L{x0},{y0} A{rr},{rr} 0 {large} 1 {x1},{y1} Z\" fill=\"{col}\" stroke=\"var(--mud-palette-surface)\" stroke-width=\"1\"><title>{titolo}</title></path>");
-
-                    if (pct >= 6)
-                    {
-                        var mid = (a0 + a1) / 2;
-                        var lx = (cx + r * 0.6 * Math.Cos(mid)).ToString("0.##", Inv);
-                        var ly = (cy + r * 0.6 * Math.Sin(mid)).ToString("0.##", Inv);
-                        sb.Append($"<text x=\"{lx}\" y=\"{ly}\" text-anchor=\"middle\" dominant-baseline=\"central\" font-size=\"11\" fill=\"#ffffff\">{pct.ToString("0", Inv)}%</text>");
-                    }
-                }
+                var titolo = System.Net.WebUtility.HtmlEncode($"{d.Categoria} — {Privacy.MascheraImporto(d.Importo)} ({(frac * 100).ToString("0.#", Inv)}%)");
+                // Un filo di spazio fra le fette, se la fetta è abbastanza lunga.
+                var gioco = Dati.Count > 1 && a1 - a0 > .06 ? .018 : 0;
+                a0 += gioco; a1 -= gioco;
+                sb.Append($"<path d=\"M{F(cx + r * Math.Cos(a0))},{F(cy + r * Math.Sin(a0))} A{F(r)},{F(r)} 0 {(a1 - a0 > Math.PI ? 1 : 0)} 1 {F(cx + r * Math.Cos(a1))},{F(cy + r * Math.Sin(a1))}\" fill=\"none\" stroke=\"{col}\" stroke-width=\"30\"><title>{titolo}</title></path>");
             }
         }
+        sb.Append($"<text x=\"110\" y=\"102\" text-anchor=\"middle\" font-size=\"12\" style=\"fill:var(--mud-palette-text-secondary)\">Totale</text>");
+        sb.Append($"<text x=\"110\" y=\"124\" text-anchor=\"middle\" font-size=\"19\" font-weight=\"700\" style=\"fill:var(--mud-palette-text-primary);font-family:'Rethink Sans'\">{System.Net.WebUtility.HtmlEncode(Privacy.MascheraImporto(tot))}</text>");
 
         sb.Append("</svg>");
         return sb.ToString();

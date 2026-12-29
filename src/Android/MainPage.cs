@@ -14,6 +14,6 @@ public sealed class MainPage : ContentPage
         // L'app non apre siti: ogni collegamento esterno finisce nel browser.
         w.UrlLoading += (_, e) => { if (e.Url.Host != "0.0.0.1" && e.Url.Host != "0.0.0.0") e.UrlLoadingStrategy = UrlLoadingStrategy.OpenExternally; };
         Content = w;
-        this.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#1F6B5C"), Color.FromArgb("#17211E"));
+        this.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#DDD4FF"), Color.FromArgb("#251A70"));
     }
 }

@@ -1,8 +1,8 @@
 {
-  "versione": "1.2.0",
-  "build": 4,
-  "note": "Si sceglie la cartella una volta sola: poi sincronizzazione automatica e una copia al giorno.",
-  "url": "https://raw.githubusercontent.com/gennaro-russo/ContiInTascaPortable/main/docs/update/ContiInTascaPortable-windows-1.2.0.zip",
-  "sha256": "8d2b19904387d3efa799d649aa1d7c0fa98859cf674ab7c5d0598697942c3b82",
-  "dimensione": 56614417
+  "versione": "1.3.0",
+  "build": 5,
+  "note": "Grafica tutta nuova: la tasca con le carte dei conti, il logo con la C e la moneta, tema chiaro e scuro rifatti in ogni pagina. Nelle categorie i comandi sono nel menu a tre puntini. Dati e sincronizzazione restano uguali.",
+  "url": "https://raw.githubusercontent.com/gennaro-russo/ContiInTascaPortable/main/docs/update/ContiInTascaPortable-windows-1.3.0.zip",
+  "sha256": "fa3ef8d94f0c6566b65965442f44f6da7a19b1f6575d5c2cbbc170c11b744b81",
+  "dimensione": 57131136
 }

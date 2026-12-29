@@ -39,7 +39,7 @@
             @(Piattaforma.Computer ? "Scegli una tua cartella di OneDrive o Drive: se il file c'è già lo collego, altrimenti lo creo." : "Sul PC basta scegliere la cartella. Qui Android chiede il file: se l'hai già creato dal PC, scegli «ContiInTasca-sincronizzato.cit».")
         </MudText>
         <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">Contiene <b>tutti</b> i conti: non metterlo in una cartella condivisa con altri.</MudAlert>
-        <CampoPassword @bind-Valore="_ps" Etichetta="Password del file (almeno 12 caratteri)" Aiuto="La stessa su tutti i dispositivi. Annotala: senza, il file non si apre." />
+        <CampoPassword @bind-Valore="_ps" Etichetta="Password del file" Aiuto="Almeno 12 caratteri, la stessa su tutti i dispositivi. Annotala: senza, il file non si apre." />
         <div class="d-flex flex-wrap mt-3" style="gap:8px">
             @if (Piattaforma.Computer)
             {
@@ -95,7 +95,7 @@
     else
     {
         <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">Senza questa password il file non si può più aprire. Annotala in un posto sicuro e non mandarla insieme al file.</MudAlert>
-        <CampoPassword @bind-Valore="_p1" Etichetta="Password (almeno 12 caratteri)" Aiuto="Quattro parole a caso vanno benissimo." />
+        <CampoPassword @bind-Valore="_p1" Etichetta="Password" Aiuto="Almeno 12 caratteri: quattro parole a caso vanno benissimo." />
         <div class="mt-2"><CampoPassword @bind-Valore="_p2" Etichetta="Ripeti la password" /></div>
         <div class="d-flex mt-3" style="gap:8px">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="EsportaAsync" Disabled="_inCorso">@(_inCorso ? "Cifro…" : Piattaforma.Computer ? "Cifra e salva" : "Cifra e condividi")</MudButton>

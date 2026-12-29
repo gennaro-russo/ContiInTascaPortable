@@ -14,7 +14,7 @@
     <MudGrid Spacing="2" AlignItems="AlignItems.End">
 
         @* Conti *@
-        <MudItem xs="12" sm="6" md="3">
+        <MudItem xs="12" sm="6" md="4">
             <MudSelect T="int" MultiSelection="true"
                        @bind-SelectedValues="_contiSelezionati"
                        Label="Conti" Variant="Variant.Outlined" Margin="Margin.Dense"
@@ -27,7 +27,7 @@
         </MudItem>
 
         @* Categoria (ricercabile; selezionando una macro include le sotto-categorie) *@
-        <MudItem xs="12" sm="6" md="3">
+        <MudItem xs="12" sm="6" md="4">
             <MudAutocomplete T="CategoriaDto" @bind-Value="_categoriaFiltro" SearchFunc="CercaCategorie"
                              ToStringFunc="@(c => c?.PercorsoGerarchico ?? string.Empty)"
                              Label="Categoria" Variant="Variant.Outlined" Margin="Margin.Dense"
@@ -36,24 +36,24 @@
         </MudItem>
 
         @* Tag (OR) *@
-        <MudItem xs="12" sm="6" md="3">
+        <MudItem xs="12" sm="6" md="4">
             <TagSelettore @bind-Selezionati="_tagSelezionati" Label="Tag" />
         </MudItem>
 
         @* Data Da *@
-        <MudItem xs="6" sm="3" md="2">
+        <MudItem xs="6" sm="3" md="4">
             <MudDatePicker @bind-Date="_dataDa" Label="Da" Variant="Variant.Outlined"
                            Margin="Margin.Dense" DateFormat="dd/MM/yyyy" />
         </MudItem>
 
         @* Data A *@
-        <MudItem xs="6" sm="3" md="2">
+        <MudItem xs="6" sm="3" md="4">
             <MudDatePicker @bind-Date="_dataA" Label="A" Variant="Variant.Outlined"
                            Margin="Margin.Dense" DateFormat="dd/MM/yyyy" />
         </MudItem>
 
         @* Bottone aggiorna *@
-        <MudItem xs="12" md="1">
+        <MudItem xs="12" sm="12" md="4">
             <MudButton Color="Color.Primary" Variant="Variant.Filled" FullWidth="true"
                        StartIcon="@Icons.Material.Filled.Refresh"
                        OnClick="AggiornaDati" Disabled="_loading">
@@ -87,7 +87,7 @@ else if (_dati is not null)
         <MudItem xs="6" sm="3">
             <MudPaper Class="pa-3 text-center" Elevation="1">
                 <MudText Typo="Typo.caption">Uscite totali</MudText>
-                <MudText Typo="Typo.h6" Color="Color.Error">@Privacy.MascheraImporto(_dati.TotaleUscite)</MudText>
+                <MudText Typo="Typo.h6">@Privacy.MascheraImporto(_dati.TotaleUscite)</MudText>
             </MudPaper>
         </MudItem>
         <MudItem xs="6" sm="3">

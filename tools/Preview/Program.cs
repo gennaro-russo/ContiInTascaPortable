@@ -45,6 +45,7 @@ static class DatiFinti
         db.CntConti.AddRange([ new() { ContoID = 1, Conto = "Conto famiglia", ContoTipologiaID = 1, BancaID = 2, Valuta = "EUR", IBAN = "IT60X0542811101000000123456", DataInizio = new(2020, 1, 1) },
             new() { ContoID = 2, Conto = "Conto stipendio", ContoTipologiaID = 1, BancaID = 1, Valuta = "EUR", DataInizio = new(2020, 1, 1) },
             new() { ContoID = 3, Conto = "Contanti", ContoTipologiaID = 2, Valuta = "EUR", DataInizio = new(2020, 1, 1) } ]);
+        if (Environment.GetCommandLineArgs().Contains("--tanti")) for (int k = 4; k <= 7; k++) db.CntConti.Add(new() { ContoID = k, Conto = new[] { "Carta prepagata", "Libretto di Cristoforo", "Fondo vacanze", "Conto deposito" }[k - 4], ContoTipologiaID = 1, Valuta = "EUR", DataInizio = new(2020, 1, 1) });
         int Cat(string n) => a.Categorie.Vive().First(c => c.Categoria == n).CategoriaID;
         var oggi = DateTime.Today;
         void M(DateTime d, decimal i, string causale, string? note, string? cat, int conto = 1)

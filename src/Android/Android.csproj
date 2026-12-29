@@ -12,8 +12,8 @@
     <ApplicationTitle>ContiInTasca Portable</ApplicationTitle>
     <!-- Diverso dall'app con server (com.contiintasca.app): le due app possono stare insieme durante il passaggio. NON cambiarlo. -->
     <ApplicationId>com.gennaro.contiintasca.portable</ApplicationId>
-    <ApplicationDisplayVersion>1.2.0</ApplicationDisplayVersion>
-    <ApplicationVersion>4</ApplicationVersion>
+    <ApplicationDisplayVersion>1.3.0</ApplicationDisplayVersion>
+    <ApplicationVersion>5</ApplicationVersion>
     <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <SatelliteResourceLanguages>it</SatelliteResourceLanguages>
@@ -23,8 +23,8 @@
   <!-- Firma: il file esiste solo sui computer autorizzati (mai in git). -->
   <Import Project="../../firma/firma.props" Condition="Exists('../../firma/firma.props')" />
   <ItemGroup>
-    <MauiIcon Include="Resources/AppIcon/appicon.svg" ForegroundFile="Resources/AppIcon/appiconfg.svg" Color="#1F6B5C" />
-    <MauiSplashScreen Include="Resources/Splash/splash.svg" Color="#1F6B5C" BaseSize="128,128" />
+    <!-- L'icona è in Platforms/Android/Resources (rendering 3D, sorgenti in grafica/). -->
+    <MauiSplashScreen Include="Resources/Splash/avvio.png" Color="#DDD4FF" BaseSize="288,288" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />

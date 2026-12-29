@@ -122,7 +122,7 @@ def main():
         ok("menu sempre visibile", g.locator(".mud-drawer--open").count() == 1)
         ok("niente barra da telefono", g.locator(".cit-tasti").count() == 0)
         vai(g, "Backup e sincronizzazione")
-        g.get_by_label("Password del file (almeno 12 caratteri)").fill(PWD)
+        g.get_by_label("Password del file", exact=True).fill(PWD)
         g.get_by_role("button", name="Scegli la cartella").click()
         g.get_by_text("Ultima volta:").wait_for(timeout=30000)
         time.sleep(1)

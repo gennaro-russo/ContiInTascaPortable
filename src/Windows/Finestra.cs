@@ -27,7 +27,7 @@ internal sealed class Finestra : Form
         MinimumSize = new Size(480, 600);
         var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 800);
         ClientSize = new Size(Math.Min(LogicalToDeviceUnits(1280), area.Width - 40), Math.Min(LogicalToDeviceUnits(860), area.Height - 60));
-        BackColor = Color.FromArgb(0x1F, 0x6B, 0x5C);
+        BackColor = Color.FromArgb(0xDD, 0xD4, 0xFF);
 
         var w = new BlazorWebView { Dock = DockStyle.Fill, HostPage = Path.Combine(AppContext.BaseDirectory, "wwwroot", "index.html"), Services = servizi };
         w.BlazorWebViewInitializing += (_, e) =>

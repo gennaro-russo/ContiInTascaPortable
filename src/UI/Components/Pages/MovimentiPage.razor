@@ -90,6 +90,7 @@ else
             @foreach (var m in g)
             {
                 <div class="cit-riga @(_selezionati.Contains(m) ? "sel" : "")" role="button" tabindex="0" @key="m.MovimentoID" @onclick="@(() => ToccaAsync(m))">
+                    <div class="s" aria-hidden="true" style="--c:@Aspetto.PerNome(m.Categoria)">@(m.Categoria is { Length: > 0 } cat ? cat.Trim()[..1].ToUpperInvariant() : "?")</div>
                     <div class="t">
                         <div class="a">@Privacy.MascheraTesto(Titolo(m))</div>
                         <div class="b"><span class="@(m.Categoria is null ? "manca" : "")">@(m.Categoria ?? "Senza categoria")</span> · @m.Conto@(m.GirocontoID is null ? "" : " · giroconto")</div>
@@ -132,7 +133,16 @@ else
     private const int PerPagina = 100;
 
     /// <summary>La causale bancaria spesso è generica («Pagamento POS»): se ci sono, valgono di più descrizione e note.</summary>
-    private static string Titolo(MovimentoDto m) => m.Descrizione ?? (string.IsNullOrWhiteSpace(m.Note) ? m.Movimento : $"{m.Movimento} · {m.Note}");
+    // Nei pagamenti con carta conta il negozio, non «Operazione presso» né il numero della carta.
+    private static readonly System.Text.RegularExpressions.Regex _presso = new(@"^(?:operazione\s+)?presso:?\s+", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+    private static readonly System.Text.RegularExpressions.Regex _coda = new(@"\s+Carta\s+N\..*$", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.Compiled);
+    private static string? Negozio(string? nota)
+    {
+        if (string.IsNullOrWhiteSpace(nota)) return null;
+        var n = _coda.Replace(_presso.Replace(nota.Trim(), ""), "").Trim();
+        return n.Length > 1 && n.Length < nota.Trim().Length ? n : null;
+    }
+    private static string Titolo(MovimentoDto m) => m.Descrizione ?? Negozio(m.Note) ?? (string.IsNullOrWhiteSpace(m.Note) ? m.Movimento : $"{m.Movimento} · {m.Note}");
 
     private async Task ToccaAsync(MovimentoDto m)
     {
