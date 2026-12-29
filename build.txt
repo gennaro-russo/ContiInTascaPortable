@@ -1,0 +1,14 @@
+  Determining projects to restore...
+  Restored D:\a\ContiInTascaPortable\ContiInTascaPortable\r\src\UI\UI.csproj (in 23.49 sec).
+  Restored D:\a\ContiInTascaPortable\ContiInTascaPortable\r\src\Core\Core.csproj (in 23.49 sec).
+  Restored D:\a\ContiInTascaPortable\ContiInTascaPortable\r\src\Windows\Windows.csproj (in 35.4 sec).
+  Core -> D:\a\ContiInTascaPortable\ContiInTascaPortable\r\src\Core\bin\Release\net10.0\ContiInTasca.Core.dll
+D:\a\ContiInTascaPortable\ContiInTascaPortable\r\src\UI\Components\Pages\CategoriePropostePage.razor(1,1): warning MUD0002: Illegal Attribute 'Title' on 'MudButton' using pattern 'LowerCase' source location '(565,20)-(565,85)' (https://mudblazor.com/features/analyzers) [D:\a\ContiInTascaPortable\ContiInTascaPortable\r\src\UI\UI.csproj]
+D:\a\ContiInTascaPortable\ContiInTascaPortable\r\src\UI\Components\Pages\ContiPage.razor(1,1): warning MUD0002: Illegal Attribute 'Title' on 'MudIconButton' using pattern 'LowerCase' source location '(594,20)-(594,74)' (https://mudblazor.com/features/analyzers) [D:\a\ContiInTascaPortable\ContiInTascaPortable\r\src\UI\UI.csproj]
+D:\a\ContiInTascaPortable\ContiInTascaPortable\r\src\UI\Components\Pages\AndamentoPage.razor(1,1): warning MUD0002: Illegal Attribute 'AlignItems' on 'MudGrid' using pattern 'LowerCase' source location '(264,16)-(264,84)' (https://mudblazor.com/features/analyzers) [D:\a\ContiInTascaPortable\ContiInTascaPortable\r\src\UI\UI.csproj]
+D:\a\ContiInTascaPortable\ContiInTascaPortable\r\src\UI\Components\Pages\RegistraSaldoDialog.razor(1,1): warning MUD0002: Illegal Attribute 'AlignItems' on 'MudGrid' using pattern 'LowerCase' source location '(232,16)-(232,87)' (https://mudblazor.com/features/analyzers) [D:\a\ContiInTascaPortable\ContiInTascaPortable\r\src\UI\UI.csproj]
+D:\a\ContiInTascaPortable\ContiInTascaPortable\r\src\UI\Components\Pages\SaldiDialog.razor(1,1): warning MUD0002: Illegal Attribute 'AlignItems' on 'MudGrid' using pattern 'LowerCase' source location '(269,20)-(269,88)' (https://mudblazor.com/features/analyzers) [D:\a\ContiInTascaPortable\ContiInTascaPortable\r\src\UI\UI.csproj]
+D:\a\ContiInTascaPortable\ContiInTascaPortable\r\src\UI\Components\Pages\ProiezioniPage.razor(1,1): warning MUD0002: Illegal Attribute 'AlignItems' on 'MudGrid' using pattern 'LowerCase' source location '(264,16)-(264,84)' (https://mudblazor.com/features/analyzers) [D:\a\ContiInTascaPortable\ContiInTascaPortable\r\src\UI\UI.csproj]
+  UI -> D:\a\ContiInTascaPortable\ContiInTascaPortable\r\src\UI\bin\Release\net10.0\ContiInTasca.UI.dll
+  Windows -> D:\a\ContiInTascaPortable\ContiInTascaPortable\r\src\Windows\bin\Release\net10.0-windows10.0.19041.0\win-x64\ContiInTascaPortable.dll
+  Windows -> C:\prova\

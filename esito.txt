@@ -1,0 +1,22 @@
+OK   pacchetto: si apre 14.1s
+OK   pacchetto: crea l'archivio 
+OK   pacchetto: archivio cifrato su disco 
+OK   pacchetto: la seconda copia si ferma con un avviso 
+OK   pacchetto: si chiude 2.150132417678833
+OK   pacchetto: riapre l'archivio 
+
+OK   menu sempre visibile 
+OK   niente barra da telefono 
+OK   sincro: file creato 
+OK   sincro: copia del giorno 
+OK   sincro: copie visibili nella pagina 
+OK   sincro: chiudendo invia le modifiche in attesa 2.3514020442962646
+OK   sincro: il secondo PC riceve i dati 
+OK   sincro: password non in chiaro 
+ 
+OK   aggiornamento: riparte da sola con i dati 
+NO   aggiornamento: dati intatti 
+OK   aggiornamento: exe sostituito 62592544 -> 62511994
+OK   aggiornamento: file vecchi tolti 
+
+TOTALE 17 / 18
